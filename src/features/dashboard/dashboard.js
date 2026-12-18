@@ -70,6 +70,7 @@ const DETAIL_KEY = 'paperwork.dashDetail';
 
 export function dashboardView(_params, outlet) {
   let detail = localStorage.getItem(DETAIL_KEY) === '1';
+  const openTopics = new Set(); // 설명을 펼친 주제 번호. 다시 그려도 유지된다
 
   const draw = () => {
     if (!store.isReady()) {
@@ -112,6 +113,7 @@ export function dashboardView(_params, outlet) {
             <span class="spacer"></span>
             ${gaps ? `<span class="tag warn">근거 없음 ${gaps}</span>` : ''}
           </summary>
+          <p class="small muted group-desc">${esc(group.description)}</p>
           <table>
             <thead>
               <tr>
@@ -122,7 +124,7 @@ export function dashboardView(_params, outlet) {
               </tr>
             </thead>
             <tbody>
-              ${rows.map((t) => topicRow(t, tallies.get(t.code))).join('')}
+              ${rows.map((t) => topicRow(t, tallies.get(t.code), openTopics.has(t.code))).join('')}
             </tbody>
           </table>
         </details>`;
@@ -167,18 +169,60 @@ export function dashboardView(_params, outlet) {
     draw();
   });
 
+  const stopTopic = delegate(outlet, 'click', '[data-topic-toggle]', (_e, b) => {
+    const code = b.dataset.topicToggle;
+    if (openTopics.has(code)) openTopics.delete(code); else openTopics.add(code);
+    draw();
+  });
+
   draw();
   const unsubscribe = store.subscribe(draw);
-  return () => { unsubscribe(); stopToggle(); };
+  return () => { unsubscribe(); stopToggle(); stopTopic(); };
 }
 
-function topicRow(topic, t) {
+/** 묶음마다 칸의 뜻이 다르다(src/data/seed/topics.js 머리말). 설명 줄의 제목을 거기에 맞춘다. */
+const TOPIC_LABELS = {
+  I: { role: '논문에서 맡는 일', question: '확보할 근거', connection: '본 연구와의 연결' },
+  A: { role: '논문에서 맡는 일', question: '확인할 질문', connection: '본 연구와의 연결' },
+  B: { role: '맡는 일', question: '가져올 핵심', connection: '대응하는 수업 단계와 기록' },
+  M: { role: '쓰는 곳', question: '문헌에서 확보할 것', connection: '본 연구와의 연결' },
+};
+
+/** 주제 한 줄 아래 펼쳐지는 설명. 이 주제가 무엇이고, 어디에 쓰이고, 무엇을 찾아야 하는지. */
+function topicDetailRow(topic, t) {
+  const L = TOPIC_LABELS[topic.group] ?? TOPIC_LABELS.A;
+  const items = [
+    [L.question, topic.question],
+    [L.role, topic.role],
+    ['설계 원리', (topic.dpCodes ?? []).join(', ')],
+    [L.connection, topic.connection],
+    ['지금 상태', topic.currentState],
+    ['국문 검색어', topic.keywordsKo],
+    ['영문 검색어', topic.keywordsEn],
+    ['읽는 순서', topic.readingOrder ? `${topic.readingOrder}단계` : ''],
+    ['메모', topic.note],
+  ].filter(([, v]) => v);
+  return `
+    <tr class="topic-detail">
+      <td></td>
+      <td colspan="10">
+        <dl class="topic-dl">
+          ${items.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
+        </dl>
+        <p class="small topic-links">
+          <a href="#/papers?topic=${encodeURIComponent(topic.code)}">이 주제의 논문 ${t.total}편 보기 →</a>
+        </p>
+      </td>
+    </tr>`;
+}
+
+function topicRow(topic, t, open) {
   const candidates = t.byStatus.remembered + t.byStatus.found + t.byStatus.bibliography;
   const empty = t.total === 0 && t.claims === 0;
   return `
-    <tr class="${empty ? 'row-empty' : ''}">
+    <tr class="${empty ? 'row-empty' : ''} ${open ? 'is-open' : ''}">
       <td class="code"><a href="#/papers?topic=${encodeURIComponent(topic.code)}">${esc(topic.code)}</a></td>
-      <td>${esc(topic.title)}</td>
+      <td><button type="button" class="topic-title" data-topic-toggle="${esc(topic.code)}" aria-expanded="${open ? 'true' : 'false'}">${esc(topic.title)}</button></td>
       <td class="role small detail">${esc(topic.role)}</td>
       <td class="num">${count(t.total)}</td>
       <td class="num">${count(t.byStatus.fulltext)}</td>
@@ -188,5 +232,6 @@ function topicRow(topic, t) {
       <td class="num">${count(t.claims)}</td>
       <td class="num">${t.unsupported ? `<span class="tag warn">${t.unsupported}</span>` : count(0)}</td>
       <td class="num detail">${count(t.contradicting)}</td>
-    </tr>`;
+    </tr>
+    ${open ? topicDetailRow(topic, t) : ''}`;
 }
