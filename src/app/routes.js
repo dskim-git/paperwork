@@ -11,6 +11,7 @@ import { dashboardView } from '../features/dashboard/dashboard.js';
 import { paperEditorView } from '../features/papers/editor.js';
 import { papersListView } from '../features/papers/list.js';
 import { readerView } from '../features/reader/reader.js';
+import { settingsView } from '../features/settings/settings.js';
 import { esc, render } from '../ui/dom.js';
 import { addRoute } from './router.js';
 
@@ -39,6 +40,7 @@ export function registerRoutes() {
   addRoute('/map', placeholder('연결 지도', '4단계'));
   addRoute('/export', placeholder('내보내기', '5단계'));
   addRoute('/search', placeholder('검색 기록', '6단계'));
+  addRoute('/settings', settingsView);
 }
 
 /** 메뉴의 어느 항목이 켜져야 하는가. `/papers/abc`는 `/papers`다. */

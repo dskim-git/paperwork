@@ -6,6 +6,8 @@
  * 여기서는 그 조각을 받아 onText로 넘기고, 끝나면 사용량을 돌려준다.
  */
 
+import { estimateCost as estimate } from '../../api/_lib/models.js';
+import { modelFor } from './ai-settings.js';
 import { getFirebase } from './firebase.js';
 
 export class AiError extends Error {}
@@ -25,7 +27,7 @@ export async function streamAi(body, onText, signal) {
   const response = await fetch('/api/ai', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ model: modelFor(body.kind), ...body }),
     signal,
   });
 
@@ -62,8 +64,7 @@ export async function streamAi(body, onText, signal) {
   return result;
 }
 
-/** 대략의 비용(달러). claude-opus-5-5: 입력 4, 출력 20, 캐시 읽기 0.2 (1M 토큰당). 화면에 작게 보인다. */
-export function estimateCost(usage) {
-  if (!usage) return 0;
-  return (usage.input * 4 + usage.output * 20 + usage.cache_read * 0.2 + usage.cache_write * 5) / 1_000_000;
+/** 대략의 비용(달러). 모델별 값은 api/_lib/models.js. 화면에 작게 보인다. */
+export function estimateCost(usage, modelId) {
+  return estimate(usage, modelId);
 }

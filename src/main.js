@@ -10,6 +10,7 @@ import './style.css';
 import { registerRoutes, MENU, activeMenuPath } from './app/routes.js';
 import { startRouter } from './app/router.js';
 import { isOwner, signIn, signOut, watchAuth } from './data/auth.js';
+import { loadAiSettings } from './data/ai-settings.js';
 import { setDriveAccount } from './data/drive.js';
 import { getFirebase, missingEnv, ownerUid } from './data/firebase.js';
 import { seedIfNeeded } from './data/seed/index.js';
@@ -80,7 +81,7 @@ function showShell(user) {
     <header class="topbar">
       <a class="brand" href="#/">paperwork</a>
       <nav>${MENU.map((m) => `<a href="#${m.path}" data-path="${m.path}">${esc(m.label)}</a>`).join('')}</nav>
-      <span class="who">${esc(user.email)} <button data-action="sign-out">로그아웃</button></span>
+      <span class="who"><a href="#/settings" class="settings-link" title="설정">설정</a> ${esc(user.email)} <button data-action="sign-out">로그아웃</button></span>
     </header>
     <main class="outlet"></main>
     <div id="assistant-host"></div>
@@ -127,6 +128,7 @@ async function enter(user) {
     */
     await waitForStore();
     await seedIfNeeded();
+    await loadAiSettings(); // 기능별 모델(11.3절). 못 읽으면 기본값
   } catch (error) {
     showStoreError(error);
     return;

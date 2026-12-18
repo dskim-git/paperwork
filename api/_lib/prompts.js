@@ -8,7 +8,7 @@
  * 앞쪽에 두고 cache_control을 건다. 지금 보고 있는 논문은 자주 바뀌므로 뒤쪽에 둔다.
  */
 
-export const MODEL = 'claude-opus-5-5';
+import { DEFAULT_MODELS } from './models.js';
 
 const ROLE = `당신은 "paperwork"라는 앱 안의 연구 도우미다. 사용자는 수학 교사이며 석사 논문을 쓰고 있다.
 논문 주제: 고등학교 1학년 수학 수업에서 "먼저 스스로 증명한 뒤 생성형 AI의 증명과 비교하는" 수업을 설계·적용하고, 증명 학습과 AI 리터러시에 미치는 영향을 본다.
@@ -83,7 +83,7 @@ export function chatRequest(body) {
   if (tail) system.push({ type: 'text', text: tail });
 
   return {
-    model: MODEL,
+    model: DEFAULT_MODELS.chat,
     max_tokens: 16000,
     output_config: { effort: 'medium' },
     system,
@@ -154,7 +154,7 @@ export function summarizeRequest(body) {
   ].filter(Boolean).join('\n');
 
   return {
-    model: MODEL,
+    model: DEFAULT_MODELS.summarize,
     max_tokens: 16000,
     output_config: { effort: 'high', format: { type: 'json_schema', schema: SUMMARY_SCHEMA } },
     system: [
@@ -195,7 +195,7 @@ export function bibliographyRequest(body) {
   const text = String(body.text ?? '');
   if (text.trim().length < 100) throw new Error('PDF 앞쪽에서 뽑은 글자가 너무 적습니다. 스캔본이면 서지를 읽을 수 없습니다.');
   return {
-    model: MODEL,
+    model: DEFAULT_MODELS.bibliography,
     max_tokens: 4000,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: BIBLIO_SCHEMA } },
     system: [{ type: 'text', text: BIBLIO_ROLE }],

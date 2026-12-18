@@ -159,7 +159,7 @@ export function aiPrereadPanel(host, paper, formApi) {
             <div class="preread-grid" style="margin-top: var(--space-2)">${biblioRows(b, 'data-apply')}</div>
           </details>
 
-          <p class="small muted" style="margin: var(--space-3) 0 0">넣은 뒤에는 아래 <strong>저장</strong>을 눌러야 남습니다.${u ? ` · 이번 요청 입력 ${u.input + u.cache_read} · 출력 ${u.output} 토큰 · 약 $${estimateCost(u).toFixed(2)}` : ''}
+          <p class="small muted" style="margin: var(--space-3) 0 0">넣은 뒤에는 아래 <strong>저장</strong>을 눌러야 남습니다.${u ? ` · 이번 요청 입력 ${u.input + u.cache_read} · 출력 ${u.output} 토큰 · 약 $${estimateCost(u, state.result.model).toFixed(2)}` : ''}
             <button type="button" class="link small muted" data-action="discard">결과 지우기</button></p>
         </div>`;
     }
@@ -172,7 +172,7 @@ export function aiPrereadPanel(host, paper, formApi) {
         </div>
         ${bb.cautions ? `<p class="small tag warn" style="white-space:normal;line-height:1.5;padding:6px 10px">${esc(bb.cautions)}</p>` : ''}
         <div class="preread-grid">${biblioRows(bb.bibliography ?? {}, 'data-apply-biblio') || '<p class="muted small">확인된 서지가 없습니다.</p>'}</div>
-        <p class="small muted" style="margin: var(--space-3) 0 0">서지는 틀려도 그럴듯해 보이는 것이 가장 위험합니다. 넣은 뒤 원문과 한 번 맞춰 보고 저장하세요.${state.biblio.usage ? ` · 약 $${estimateCost(state.biblio.usage).toFixed(3)}` : ''}
+        <p class="small muted" style="margin: var(--space-3) 0 0">서지는 틀려도 그럴듯해 보이는 것이 가장 위험합니다. 넣은 뒤 원문과 한 번 맞춰 보고 저장하세요.${state.biblio.usage ? ` · 약 $${estimateCost(state.biblio.usage, state.biblio.model).toFixed(3)}` : ''}
           <button type="button" class="link small muted" data-action="biblio-discard">지우기</button></p>
       </div>` : '';
 
@@ -230,7 +230,7 @@ export function aiPrereadPanel(host, paper, formApi) {
       );
       stopTimer();
       if (!result.data) throw new AiError('결과가 비어 있습니다.');
-      state.result = { data: result.data, usage: result.usage, at: Date.now(), fileId: file.id };
+      state.result = { data: result.data, usage: result.usage, model: result.model, at: Date.now(), fileId: file.id };
       saveResult(paper.id, state.result);
       setStatus('done', '');
     } catch (error) {
@@ -267,7 +267,7 @@ export function aiPrereadPanel(host, paper, formApi) {
         () => {},
       );
       if (!result.data) throw new AiError('결과가 비어 있습니다.');
-      state.biblio = { data: result.data, usage: result.usage, at: Date.now(), fileId: file.id, usedPages: extracted.usedPages };
+      state.biblio = { data: result.data, usage: result.usage, model: result.model, at: Date.now(), fileId: file.id, usedPages: extracted.usedPages };
       saveResult(paper.id, state.biblio, 'biblio');
     } catch (error) {
       if (error instanceof NeedsConnect) { state.needsConnect = true; state.biblioError = '이 PDF는 아직 이 기기에 없습니다. 드라이브 연결 뒤 다시 누르세요.'; }

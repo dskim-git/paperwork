@@ -16,6 +16,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
+import { isAllowedModel } from './_lib/models.js';
 import { KINDS } from './_lib/prompts.js';
 
 export const config = { maxDuration: 60 };
@@ -78,6 +79,10 @@ export default async function handler(request) {
   } catch (error) {
     return json(400, { error: error.message });
   }
+  // 브라우저가 고른 모델(설정 화면, 11.3절). 허용 목록에 없으면 그 일의 기본값 그대로.
+  if (isAllowedModel(body.model)) params.model = body.model;
+  // 거절 시 다른 모델로 다시 돌리는 fallback은 Opus·Sonnet에만 있다. Haiku에는 보내지 않는다.
+  const withFallback = !params.model.startsWith('claude-haiku');
 
   const client = new Anthropic();
   const encoder = new TextEncoder();
@@ -90,11 +95,9 @@ export default async function handler(request) {
           안전 분류기가 거절하면(stop_reason: refusal) 같은 요청을 다른 모델로 서버가 다시 돌린다.
           fallbacks: 'default'는 거절 종류에 따라 서버가 고른다. 모델 목록을 우리가 들고 있지 않아도 된다.
         */
-        const run = client.beta.messages.stream({
-          ...params,
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default',
-        });
+        const run = client.beta.messages.stream(withFallback
+          ? { ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }
+          : params);
         let collected = '';
         let sinceProgress = 0;
         for await (const event of run) {

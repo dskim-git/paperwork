@@ -96,7 +96,7 @@ export function mountAssistant(host) {
     if (state.error) { foot.innerHTML = `<span class="tag bad">${esc(state.error)}</span>`; return; }
     if (state.last?.usage) {
       const u = state.last.usage;
-      foot.textContent = `마지막 답: 입력 ${u.input + u.cache_read} · 출력 ${u.output} 토큰 · 약 $${estimateCost(u).toFixed(3)}${u.cache_read ? ' · 캐시 적중' : ''}`;
+      foot.textContent = `마지막 답: 입력 ${u.input + u.cache_read} · 출력 ${u.output} 토큰 · 약 $${estimateCost(u, state.last.model).toFixed(3)}${u.cache_read ? ' · 캐시 적중' : ''}`;
       return;
     }
     foot.textContent = '대화는 이 탭이 열려 있는 동안만 남습니다.';
