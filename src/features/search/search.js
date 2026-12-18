@@ -9,6 +9,9 @@
  *
  * 아래: 검색 기록. AI 찾기와 바로가기 열기가 한 줄씩 남는다(날짜, 어디서, 검색어, 주제, 찾은 수, 고른 수).
  * 찾은 수·고른 수는 줄에서 바로 고친다. 논문의 연구 방법 장에 그대로 쓸 수 있다(2.6절).
+ *
+ * AI 찾기의 후보는 기록 줄에 같이 저장한다(result). 토큰을 써서 찾은 것을 그때 추가하지 않았다고 다시 찾게 하지 않는다.
+ * 기록 줄의 "후보 보기"로 다시 꺼내 추가할 수 있고, 화면을 열면 마지막 찾기가 그대로 보인다.
  */
 
 import { currentQuery } from '../../app/router.js';
@@ -33,7 +36,13 @@ const SITES = [
 
 const CONFIDENCE = { high: ['확인함', 'ok'], medium: ['서지만 확인', 'warn'], low: ['불확실', 'bad'] };
 
-const state = { topicCode: '', ko: '', en: '', extra: '', scope: 'both', touched: false, phase: 'idle', note: '', result: null, error: '', logId: null, added: {} };
+const state = { topicCode: '', ko: '', en: '', extra: '', scope: 'both', touched: false, phase: 'idle', note: '', result: null, error: '', armedDelete: null };
+
+/** 기록 줄에 저장된 결과를 화면의 result 모양으로. */
+function resultFromLog(log) {
+  if (!log?.result) return null;
+  return { data: log.result, usage: log.usage ?? null, model: log.model ?? null, logId: log.id, date: log.date, query: log.query, topicCode: log.topicCode };
+}
 
 function normTitle(s) { return String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); }
 
@@ -62,6 +71,11 @@ export function searchView(_params, outlet) {
     if (t && !state.touched) { state.ko = t.keywordsKo ?? ''; state.en = t.keywordsEn ?? ''; }
   };
   fillFromTopic();
+  if (!state.result) {
+    // 마지막 AI 찾기를 그대로 보인다. 화면을 옮겼다 와도 다시 찾지 않게.
+    const last = store.all('searchLogs').filter((l) => l.result).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
+    state.result = resultFromLog(last);
+  }
 
   let controller = null;
 
@@ -101,10 +115,13 @@ export function searchView(_params, outlet) {
 
         ${r ? `
         <div class="card">
-          <h2>후보 ${r.data.candidates.length}편 <span class="muted">${esc(topic ? `${topic.code} ${topic.title}` : '')}</span></h2>
-          ${r.data.candidates.length === 0 ? '<p class="empty">후보를 찾지 못했습니다.</p>' : `<ul class="cand-list">${r.data.candidates.map((c, i) => {
+          <h2>후보 ${r.data.candidates.length}편 <span class="muted">${esc(r.topicCode ?? '')} · ${esc(r.date ?? '')} · ${esc(r.query ?? '')}</span></h2>
+          <p class="small muted">후보는 검색 기록에 저장되어 있습니다. 지금 추가하지 않아도 아래 기록의 "후보 보기"로 다시 꺼낼 수 있습니다.</p>
+          ${r.data.dropped ? `<p class="small muted">이미 목록에 있는 논문 ${r.data.dropped}편은 뺐습니다.</p>` : ''}
+          ${r.data.candidates.length === 0 ? '<p class="empty">새로 찾은 후보가 없습니다.</p>' : `<ul class="cand-list">${r.data.candidates.map((c, i) => {
             const [confText, confClass] = CONFIDENCE[c.confidence] ?? CONFIDENCE.low;
-            const existing = state.added[i] ? store.byId('papers', state.added[i]) : findExisting(c);
+            const added = c.paperId ? store.byId('papers', c.paperId) : null;
+            const existing = added ?? findExisting(c);
             const bits = [c.journal, c.year].filter(Boolean).join(', ');
             return `<li class="cand">
               <div class="cand-head"><span class="tag ${confClass}">${confText}</span> <span class="tag">${esc(c.language === 'ko' ? '국내' : '국외')}</span> <span class="muted small">${esc(c.source)}</span></div>
@@ -114,7 +131,7 @@ export function searchView(_params, outlet) {
               ${c.fit ? `<p class="small cand-fit"><span class="muted">왜 이 주제에</span> ${esc(c.fit)}</p>` : ''}
               <div class="cand-actions">
                 ${existing
-                  ? `<span class="small tag ${state.added[i] ? 'ok' : 'warn'}">${state.added[i] ? '추가했습니다' : '이미 목록에 있습니다'}</span> <a href="#/papers/${esc(existing.id)}" class="small">열기 →</a>`
+                  ? `<span class="small tag ${added ? 'ok' : 'warn'}">${added ? '추가했습니다' : '이미 목록에 있습니다'}</span> <a href="#/papers/${esc(existing.id)}" class="small">열기 →</a>`
                   : `<button type="button" class="primary small" data-add="${i}">추가</button>`}
                 ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener" class="small">원문 쪽</a>` : ''}
                 ${c.doi ? `<a href="https://doi.org/${esc(c.doi)}" target="_blank" rel="noopener" class="small">DOI</a>` : ''}
@@ -147,11 +164,11 @@ export function searchView(_params, outlet) {
               <tr data-log="${esc(l.id)}">
                 <td class="mono small">${esc(l.date ?? '')}</td>
                 <td class="small">${esc(l.where ?? '')}</td>
-                <td class="small log-query">${esc(l.query ?? '')}</td>
+                <td class="small log-query">${esc(l.query ?? '')}${l.result ? ` <button type="button" class="link small" data-show="${esc(l.id)}">후보 ${l.result.candidates.length}편 보기</button>` : ''}</td>
                 <td><span class="tag mono">${esc(l.topicCode ?? '')}</span></td>
                 <td class="num"><input type="number" min="0" inputmode="numeric" name="found" value="${l.found ?? ''}" /></td>
                 <td class="num"><input type="number" min="0" inputmode="numeric" name="picked" value="${l.picked ?? ''}" /></td>
-                <td><button type="button" class="link small muted" data-del="${esc(l.id)}">지우기</button></td>
+                <td><button type="button" class="link small muted" data-del="${esc(l.id)}">${state.armedDelete === l.id ? '정말 지우기' : '지우기'}</button></td>
               </tr>`).join('')}</tbody>
           </table>`}
         </div>
@@ -175,10 +192,11 @@ export function searchView(_params, outlet) {
     controller?.abort();
     controller = new AbortController();
     const signal = controller.signal;
-    Object.assign(state, { phase: 'running', note: '', result: null, error: '', logId: null, added: {} });
+    Object.assign(state, { phase: 'running', note: '', result: null, error: '' });
     draw();
     try {
-      const existing = store.all('papers').map((p) => p.title).filter(Boolean);
+      // 이미 있는 논문은 모델에게도 알리고(제목·DOI), 받은 뒤에도 한 번 더 거른다. 모델이 빼먹는 일이 있다.
+      const existing = store.all('papers').filter((p) => p.title).map((p) => p.doi ? `${p.title} (doi:${p.doi})` : p.title);
       const result = await streamAi({
         kind: 'search',
         topic: topic ? { code: topic.code, title: topic.title, role: topic.role ?? '', question: topic.question ?? '' } : null,
@@ -190,13 +208,17 @@ export function searchView(_params, outlet) {
       }, (_t, event) => { if (event?.note) { state.note = event.note; const el = outlet.querySelector('.preread-progress'); if (el) el.lastChild.textContent = event.note; } }, signal);
       if (signal.aborted) return;
       if (!result.data) throw new AiError('답을 받지 못했습니다.');
-      state.result = { data: result.data, usage: result.usage, model: result.model };
+      const all = result.data.candidates ?? [];
+      const fresh = all.filter((c) => !findExisting(c));
+      const dropped = all.length - fresh.length;
+      result.data = { ...result.data, candidates: fresh, dropped };
       state.phase = 'done';
       const log = await store.save('searchLogs', {
         date: today(), where: 'AI 웹 검색', query: [state.ko, state.en].filter(Boolean).join(' / '), topicCode: state.topicCode,
         found: result.data.candidates.length, picked: 0, note: (result.data.queriesUsed ?? []).join(' · '),
+        result: result.data, usage: result.usage ?? null, model: result.model ?? null, // 후보를 같이 남긴다
       });
-      state.logId = log.id;
+      state.result = resultFromLog(log);
     } catch (error) {
       if (signal.aborted) return;
       state.phase = 'error';
@@ -223,10 +245,10 @@ export function searchView(_params, outlet) {
       status: c.confidence === 'low' ? 'remembered' : 'found',
       memo: [`AI 찾기(${today()}, ${c.source})`, c.summary && `검색 결과 요약: ${c.summary}`, c.fit && `주제와의 관계: ${c.fit}`].filter(Boolean).join('\n'),
     });
-    state.added[i] = saved.id;
-    if (state.logId) {
-      const log = store.byId('searchLogs', state.logId);
-      await store.save('searchLogs', { id: state.logId, picked: (log?.picked ?? 0) + 1 });
+    c.paperId = saved.id;
+    if (state.result.logId) {
+      const log = store.byId('searchLogs', state.result.logId);
+      await store.save('searchLogs', { id: state.result.logId, picked: (log?.picked ?? 0) + 1, result: state.result.data });
     }
     draw();
   }
@@ -259,7 +281,24 @@ export function searchView(_params, outlet) {
     const value = input.value === '' ? null : Number(input.value);
     store.save('searchLogs', { id, [input.name]: value });
   }));
-  cleanups.push(delegate(outlet, 'click', '[data-del]', (_e, b) => store.remove('searchLogs', b.dataset.del)));
+  cleanups.push(delegate(outlet, 'click', '[data-show]', (_e, b) => {
+    state.result = resultFromLog(store.byId('searchLogs', b.dataset.show));
+    draw();
+    outlet.querySelector('.cand-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  cleanups.push(delegate(outlet, 'click', '[data-del]', async (_e, b) => {
+    // 후보가 딸린 줄은 두 번 눌러야 지워진다. 토큰을 써서 찾은 것이 같이 사라진다.
+    const id = b.dataset.del;
+    const log = store.byId('searchLogs', id);
+    if (log?.result && state.armedDelete !== id) {
+      state.armedDelete = id; draw();
+      setTimeout(() => { if (state.armedDelete === id) { state.armedDelete = null; draw(); } }, 4000);
+      return;
+    }
+    state.armedDelete = null;
+    if (state.result?.logId === id) state.result = null;
+    await store.remove('searchLogs', id);
+  }));
   cleanups.push(store.subscribe(() => { if (state.phase !== 'running') { readForm(); draw(); } }));
 
   draw();
