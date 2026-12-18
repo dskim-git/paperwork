@@ -12,9 +12,9 @@ export class AiError extends Error {}
 
 /**
  * @param {object} body    { kind, ...재료 }
- * @param {(text: string) => void} onText  글 조각이 올 때마다
+ * @param {(text: string) => void} onText  글 조각이 올 때마다. JSON 일(kind)에서는 진행 신호로 빈 글자가 온다
  * @param {AbortSignal} [signal]
- * @returns {Promise<{usage?: object, model?: string, stop_reason?: string}>}
+ * @returns {Promise<{usage?: object, model?: string, stop_reason?: string, data?: object}>}  data는 JSON 일의 결과
  */
 export async function streamAi(body, onText, signal) {
   const { auth } = getFirebase();
@@ -44,8 +44,10 @@ export async function streamAi(body, onText, signal) {
     if (!line.startsWith('data: ')) return;
     const event = JSON.parse(line.slice(6));
     if (event.type === 'text') onText(event.text);
+    else if (event.type === 'progress') onText('');
+    else if (event.type === 'result') result = { ...result, data: event.data };
     else if (event.type === 'error') throw new AiError(event.message);
-    else if (event.type === 'done') result = event;
+    else if (event.type === 'done') result = { ...result, ...event };
   };
 
   for (;;) {

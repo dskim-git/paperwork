@@ -91,4 +91,89 @@ export function chatRequest(body) {
   };
 }
 
-export const KINDS = { chat: chatRequest };
+const PAPER_ROLES = ['실태 근거', '위험 근거', '가까운 선행연구', '상반된 결과', '이론', '설계 원리의 근거', '도구', '분석 방법의 선례', '논의에서 견줄 연구'];
+
+/** 읽기 전 요약이 돌려주는 모양. 서버가 이 틀로 답을 받아(structured output) 브라우저에 그대로 준다. */
+const SUMMARY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['bibliography', 'summary', 'overview', 'keyFindings', 'limitations', 'keywords', 'topicSuggestions', 'roleSuggestion', 'relationSuggestion', 'anchorSuggestions', 'readingGuide', 'cautions'],
+  properties: {
+    bibliography: {
+      type: 'object', additionalProperties: false,
+      required: ['title', 'authors', 'year', 'journal', 'volume', 'issue', 'pages', 'doi', 'language'],
+      properties: {
+        title: { type: 'string', description: '원문 제목 그대로. PDF에서 확인되지 않으면 빈 글자' },
+        authors: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['family', 'given'], properties: { family: { type: 'string' }, given: { type: 'string', description: '한글 이름은 family에 전체를 넣고 given은 빈 글자' } } } },
+        year: { type: 'integer', description: '모르면 0' },
+        journal: { type: 'string' }, volume: { type: 'string' }, issue: { type: 'string' }, pages: { type: 'string' },
+        doi: { type: 'string', description: '10.으로 시작하는 알맹이만. 없으면 빈 글자' },
+        language: { type: 'string', enum: ['ko', 'en', ''] },
+      },
+    },
+    summary: { type: 'string', description: '읽기 전에 볼 안내. 무엇을, 누구에게, 어떻게 했고, 무엇을 찾았는지 한국어 5~8문장' },
+    overview: { type: 'string', description: '연구 개요 칸에 넣을 글: 대상(학교급, 인원), 과제, 설계, 측정. 2~4문장' },
+    keyFindings: { type: 'string', description: '핵심 결과 칸에 넣을 글. 결과마다 쪽 번호를 (p.12)처럼 붙인다. 3~6문장' },
+    limitations: { type: 'string', description: '한계 칸에 넣을 글. 저자가 밝힌 한계와 이 연구가 메울 수 있는 빈 곳. 1~3문장' },
+    keywords: { type: 'string', description: '쉼표로 나눈 키워드. 논문에 적힌 것이 있으면 그것' },
+    topicSuggestions: { type: 'array', description: '많아야 3개', items: { type: 'object', additionalProperties: false, required: ['code', 'reason'], properties: { code: { type: 'string', description: '뼈대의 주제 번호 그대로(A-2 등)' }, reason: { type: 'string', description: '한 문장' } } } },
+    roleSuggestion: { type: 'string', description: `맡는 일 하나. 다음 중 하나이거나 빈 글자: ${PAPER_ROLES.join(', ')}` },
+    relationSuggestion: { type: 'object', additionalProperties: false, required: ['value', 'note'], properties: { value: { type: 'string', enum: ['supports', 'contradicts', 'extends', 'borrows', ''] }, note: { type: 'string', description: '관계 한 줄' } } },
+    anchorSuggestions: { type: 'array', description: '많아야 4개', items: { type: 'object', additionalProperties: false, required: ['code', 'reason'], properties: { code: { type: 'string', description: '축의 코드 그대로(stage-1, DP1, RQ2-1 등)' }, reason: { type: 'string' } } } },
+    readingGuide: { type: 'string', description: '읽을 때 특히 볼 곳. 절 이름과 쪽 번호로 3~5개. 사용자의 연구와 직접 닿는 부분 위주' },
+    cautions: { type: 'string', description: '확신이 낮은 곳. 글자가 깨졌거나, 번역본이거나, 표와 그림을 못 읽은 경우 등. 없으면 빈 글자' },
+  },
+};
+
+const SUMMARIZE_ROLE = `당신은 "paperwork" 앱의 읽기 전 요약 도우미다. 사용자는 수학 교사이며 석사 논문을 쓴다. 지금 한 편의 논문 PDF에서 뽑은 글자를 받는다.
+사용자가 이 논문을 읽기 전에 참고할 안내와, 논문 기록 칸(연구 개요, 핵심 결과, 한계)에 넣을 초안을 만든다.
+
+사용자의 연구: 고등학교 1학년 수학 수업에서 "먼저 스스로 증명한 뒤 생성형 AI의 증명과 비교하는" 수업을 설계·적용하고, 증명 학습과 AI 리터러시에 미치는 영향을 본다.
+
+지킬 것:
+- 글자에 있는 것만 쓴다. 없는 수치·결과를 지어내지 않는다. 쪽 번호는 글자 앞의 [p.N] 표식을 따른다.
+- 서지는 PDF에서 확인되는 것만 채운다. 확인 안 되면 비운다. 그럴듯하게 메우지 않는다.
+- 주제 번호와 축은 아래 뼈대에 있는 코드만 쓴다. 맞는 것이 없으면 비운다.
+- 번역본이면 원문 제목과 저자는 번역본 머리나 각주에서 찾고, 못 찾으면 비운다.
+- 한국어로 쓴다. 전문 용어는 원어를 괄호에 둘 수 있다.`;
+
+function skeletonForSummary(ctx) {
+  return skeletonText({ topics: ctx.topics, anchors: ctx.anchors });
+}
+
+const MAX_TEXT_CHARS = 600_000; // 대략 20만 토큰. 보통 논문은 10만 글자 안팎이다
+
+export function summarizeRequest(body) {
+  const text = String(body.text ?? '');
+  if (text.trim().length < 200) throw new Error('PDF에서 뽑은 글자가 너무 적습니다. 스캔본이면 글자 층이 없어 요약할 수 없습니다.');
+  const clipped = text.length > MAX_TEXT_CHARS;
+  const p = body.paper ?? {};
+  const known = [
+    p.title && `제목: ${p.title}`, p.authors && `저자: ${p.authors}`, p.year && `연도: ${p.year}`, p.journal && `학술지: ${p.journal}`,
+    p.doi && `DOI: ${p.doi}`, p.abstract && `초록(사용자가 적어 둔 것): ${p.abstract}`, p.memo && `사용자 메모: ${p.memo}`,
+  ].filter(Boolean).join('\n');
+
+  return {
+    model: MODEL,
+    max_tokens: 16000,
+    output_config: { effort: 'high', format: { type: 'json_schema', schema: SUMMARY_SCHEMA } },
+    system: [
+      { type: 'text', text: SUMMARIZE_ROLE },
+      { type: 'text', text: skeletonForSummary(body) || '(뼈대 맥락 없음)', cache_control: { type: 'ephemeral' } },
+    ],
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: `이미 적혀 있는 것:\n${known || '(없음)'}\n\nPDF ${body.pages ?? '?'}쪽${body.truncated || clipped ? ' (일부만 보냄)' : ''}에서 뽑은 글자:` },
+        { type: 'text', text: clipped ? text.slice(0, MAX_TEXT_CHARS) : text },
+        { type: 'text', text: '위 글자로 정해진 모양(JSON)에 맞춰 답하라.' },
+      ],
+    }],
+  };
+}
+
+/** kind → { build, json }. json이면 서버가 답 전체를 JSON으로 풀어 result로 보낸다. */
+export const KINDS = {
+  chat: { build: chatRequest, json: false },
+  summarize: { build: summarizeRequest, json: true },
+};

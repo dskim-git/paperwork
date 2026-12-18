@@ -69,12 +69,12 @@ export default async function handler(request) {
     return json(400, { error: '본문이 JSON이 아닙니다.' });
   }
 
-  const build = KINDS[body?.kind];
-  if (!build) return json(400, { error: `모르는 일입니다: ${body?.kind}` });
+  const kind = KINDS[body?.kind];
+  if (!kind) return json(400, { error: `모르는 일입니다: ${body?.kind}` });
 
   let params;
   try {
-    params = build(body);
+    params = kind.build(body);
   } catch (error) {
     return json(400, { error: error.message });
   }
@@ -95,14 +95,31 @@ export default async function handler(request) {
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
         });
+        let collected = '';
+        let sinceProgress = 0;
         for await (const event of run) {
           if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-            send({ type: 'text', text: event.delta.text });
+            if (kind.json) {
+              // JSON은 조각으로 보여 줄 것이 없다. 살아 있다는 신호만 가끔 보낸다.
+              collected += event.delta.text;
+              sinceProgress += event.delta.text.length;
+              if (sinceProgress > 1500) { sinceProgress = 0; send({ type: 'progress', chars: collected.length }); }
+            } else {
+              send({ type: 'text', text: event.delta.text });
+            }
           }
         }
         const final = await run.finalMessage();
         if (final.stop_reason === 'refusal') {
           send({ type: 'error', message: `모델이 답을 거절했습니다${final.stop_details?.explanation ? `: ${final.stop_details.explanation}` : '.'}` });
+        } else if (final.stop_reason === 'max_tokens') {
+          send({ type: 'error', message: '답이 길이 한도에 닿아 끊겼습니다.' });
+        } else if (kind.json) {
+          try {
+            send({ type: 'result', data: JSON.parse(collected) });
+          } catch {
+            send({ type: 'error', message: '모델의 답을 JSON으로 읽지 못했습니다. 다시 시도해 주세요.' });
+          }
         }
         send({
           type: 'done',

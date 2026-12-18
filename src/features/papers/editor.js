@@ -7,6 +7,7 @@
  * 화면은 위에서 아래로:
  *   1. 참고문헌(크게) + 기록 항목 체크리스트. 어느 칸이 비었는지 여기서 한눈에 보고, 누르면 그 칸으로 간다.
  *   2. PDF — 폼 밖에 둔다(파일 입력이 폼의 값에 섞이지 않게). 빨리 열어 읽는 것이 이 앱의 중심이라 위에 있다.
+ *      그 아래 AI 미리 읽기(ai-preread.js). 폼 밖에 있지만 getField/setField로 폼의 칸을 읽고 채운다.
  *   3. 서지 — 제목이 있으면 접혀 있고 요약 한 줄만 보인다.
  *   4. 기록 — 늘 펼쳐져 있다. 긴 목록(주제 번호, 이어지는 곳)은 고른 것만 칩으로 보이고 누르면 펼친다.
  *   5. 참고문헌을 손으로 고쳐 쓰기(접힘)
@@ -28,6 +29,7 @@ import { ANCHOR_KINDS } from '../../data/seed/anchors.js';
 import * as store from '../../data/store.js';
 import { delegate, esc, render } from '../../ui/dom.js';
 import { bindPickers, pickerHtml, revealField } from '../../ui/picker.js';
+import { aiPrereadPanel } from './ai-preread.js';
 import { filesPanel } from './files-panel.js';
 
 /** 체크리스트의 항목이 가리키는 칸. */
@@ -95,7 +97,7 @@ export function paperEditorView(params, outlet) {
         </ul>
       </div>
 
-      ${isNew ? '' : '<div id="files-host"></div>'}
+      ${isNew ? '' : '<div id="files-host"></div><div id="ai-host"></div>'}
 
       <form id="paper-form" class="paper-form" autocomplete="off">
         <details class="card section-card" id="sec-biblio" ${isNew || !paper.title ? 'open' : ''}>
@@ -295,7 +297,32 @@ export function paperEditorView(params, outlet) {
     });
   }
 
+  // AI 미리 읽기가 폼을 읽고 채우는 손. 값은 폼에만 들어가고, 저장은 사용자가 누른다.
+  const getField = (key) => readPaperForm(new FormData(form)).paper[key];
+  const setField = (key, value) => {
+    let el = null;
+    if (key === 'topicCodes' || key === 'anchorIds') {
+      const wanted = new Set(value ?? []);
+      for (const box of form.querySelectorAll(`input[name="${key}"]`)) {
+        const next = wanted.has(box.value);
+        if (box.checked !== next) { box.checked = next; box.dispatchEvent(new Event('change', { bubbles: true })); }
+      }
+      el = outlet.querySelector(`#picker-${key}`);
+    } else if (key === 'status') {
+      const radio = form.querySelector(`input[name="status"][value="${value}"]`);
+      if (radio) { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); el = radio; }
+    } else {
+      el = form.elements[key];
+      if (!el) return;
+      el.value = key === 'authors' ? formatAuthorsInput(value ?? []) : (value ?? '');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    revealField(el);
+  };
+
   const filesHost = outlet.querySelector('#files-host');
   const stopFiles = filesHost ? filesPanel(filesHost, paper) : null;
-  return () => { stopFiles?.(); stopPickers(); stopJump(); };
+  const aiHost = outlet.querySelector('#ai-host');
+  const stopAi = aiHost ? aiPrereadPanel(aiHost, paper, { getField, setField }) : null;
+  return () => { stopFiles?.(); stopAi?.(); stopPickers(); stopJump(); };
 }
