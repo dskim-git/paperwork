@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>paperwork</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <!--
+      CLAUDE.md 4의 예외 둘. Google Identity Services(드라이브 토큰)와 Google Picker는
+      npm 패키지가 없고 Google이 이 주소로만 제공한다. 다른 라이브러리는 모두 npm이다.
+      둘 다 늦게 실려도 된다. 드라이브를 쓰는 순간에만 필요하고, 없으면 화면이 그렇게 말한다.
+    -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="https://apis.google.com/js/api.js" async defer></script>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

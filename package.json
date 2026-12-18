@@ -1,0 +1,23 @@
+{
+  "name": "paperwork",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "vite": "^8.4.3"
+  },
+  "dependencies": {
+    "firebase": "^13.5.1",
+    "idb": "^8.0.4",
+    "pdfjs-dist": "^6.5.438"
+  }
+}

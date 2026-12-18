@@ -1,0 +1,18 @@
+// Firestore 보안 규칙. (docs/앱-청사진.md 6.1절)
+//
+// 이 앱은 한 사람이 쓴다. 그래서 규칙은 하나다: 로그인했고 그 UID가 아래 값이면 전부 허용, 아니면 전부 거부.
+// 사용자 목록 표를 두지 않는다. 한 명인데 표를 두면 그 표를 지키는 규칙이 또 필요해진다.
+//
+// OWNER_UID를 본인 계정의 UID로 바꾼다. 앱에 처음 로그인하면 화면에 UID가 나온다.
+// 바꾼 뒤 Firebase 콘솔 → Firestore Database → 규칙 탭에 이 파일 내용을 붙여 넣고 게시한다.
+// 콘솔에서 규칙을 고치면 이 파일에도 옮겨 적는다. (CLAUDE.md 7)
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == 'Rz7PbNTFEsbKDt3EynscCIdbNqv2';
+    }
+  }
+}

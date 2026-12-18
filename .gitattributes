@@ -1,0 +1,5 @@
+# 저장소 안에서는 LF로 통일한다. Windows(autocrlf)와 Vercel(Linux)이 같은 줄바꿈을 보게 한다.
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+*.jpg binary

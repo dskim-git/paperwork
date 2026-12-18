@@ -1,0 +1,106 @@
+/* Hallmark tokens · theme Hum (dealt 1/3) · app scope
+ * 바꿔 쓴 값: 글꼴. Hum의 Chillax에는 한글 글자가 없어서, 한글 화면을 위해 Pretendard 하나로 통일했다(npm 패키지).
+ * 앱 화면 추가 토큰: 탭 바 높이, 화면 폭, 앱 글자 크기 단계(1.125~1.2 비율). */
+:root {
+  color-scheme: light;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.125rem; --text-xl: 1.35rem; --text-2xl: 1.6rem; --text-3xl: 2rem;
+  --text-display-s: 1.35rem; --text-display: 1.6rem; --text-section: 1.125rem; --text-title: 1rem; --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+}
+
+/* 색. 필기 칸과 손글씨 사진은 어두운 화면에서도 밝은 종이로 둔다(2026-12-01 사용자 결정): 밝은 색을 그 칸에 다시 건다 */
+:root, .ink-surface, .ink-view__paper, .paper-scan {
+  --color-paper: oklch(97% 0.012 95); --color-paper-2: oklch(94.5% 0.018 95); --color-paper-3: oklch(91% 0.022 95);
+  --color-ink: oklch(20% 0.014 255); --color-ink-2: oklch(29% 0.014 255); --color-muted: oklch(47% 0.014 255);
+  --color-rule: oklch(87% 0.016 95);
+  --color-accent: oklch(87% 0.175 96); --color-accent-deep: oklch(72% 0.16 92); --color-accent-ink: oklch(20% 0.014 255);
+  --color-accent-2: oklch(50% 0.17 250); --color-accent-3: oklch(70% 0.2 22);
+  --color-mint: oklch(82% 0.15 152); --color-mint-deep: oklch(48% 0.12 155); --color-focus: oklch(50% 0.17 250);
+  --color-card: oklch(98.8% 0.007 95); --color-edge: oklch(83% 0.04 88); --color-fringe: oklch(99.2% 0.006 95);
+  --color-kraft: oklch(63% 0.085 62); --color-sand: oklch(77% 0.1 76); --color-sugar: oklch(89% 0.035 236);
+  --color-hill-1: oklch(94.5% 0.03 118); --color-hill-2: oklch(91.5% 0.045 135); --color-leaf: oklch(64% 0.15 150);
+
+  /* 앱 상태 색 (Hum 팔레트에서 파생: 연한 바탕 + 진한 글자) */
+  --color-mint-soft: oklch(94% 0.05 152); --color-coral-soft: oklch(94% 0.04 22); --color-coral-deep: oklch(50% 0.17 25);
+  --color-sugar-soft: oklch(95% 0.02 236); --color-accent-soft: oklch(95% 0.07 96);
+  --color-on-ink: var(--color-paper);
+  /* 두 화면 모두 어두운 면(이어서 하기 카드 등)과 그 위의 글자, 그림자와 가림막, 민트 버튼의 아래 테두리 */
+  --color-panel: oklch(20% 0.014 255); --color-panel-edge: oklch(29% 0.014 255); --color-on-panel: oklch(97% 0.012 95); --color-on-panel-2: oklch(91% 0.022 95);
+  --color-shade: oklch(20% 0.014 255); --color-mint-edge: oklch(48% 0.12 155);
+  --color-raised: var(--color-card); /* 여러 개 중 고른 칸: 밑판보다 떠 보인다 */
+
+  /* 분석 차트: 1단계 나 / 2단계 AI / 4단계 최종 (dataviz 검사 통과, 적록 색각 경계 구간이라 모양도 다르게 쓴다) */
+  --color-chart-mine: oklch(60% 0.13 58); --color-chart-ai: var(--color-accent-2); --color-chart-final: var(--color-mint-deep);
+  /* 5점 척도 응답 분포(1~5): 낮은 쪽 따뜻한 색, 보통은 회색, 높은 쪽 파란색. 칸 안 숫자 색을 함께 정한다 */
+  --color-likert-1: oklch(52% 0.15 38); --color-likert-2: oklch(76% 0.11 55); --color-likert-3: oklch(88% 0.012 95); --color-likert-4: oklch(76% 0.09 250); --color-likert-5: oklch(46% 0.15 255);
+  --color-likert-ink-strong: oklch(99% 0.006 95); --color-likert-ink-soft: oklch(20% 0.014 255);
+
+  /* 증명법 배지 등급(2026-11-29): 재질 색. fill 몸체, rim 테두리, ink 상징, shine 안쪽 띠. 0은 아직 받지 않음 */
+  --tier-0-fill: var(--color-paper-2); --tier-0-rim: var(--color-rule); --tier-0-ink: var(--color-muted);
+  --tier-1-fill: oklch(72% 0.1 55); --tier-1-rim: oklch(50% 0.09 50); --tier-1-ink: oklch(99% 0.01 60); --tier-1-shine: oklch(84% 0.08 65);
+  --tier-2-fill: oklch(86% 0.012 250); --tier-2-rim: oklch(60% 0.02 250); --tier-2-ink: oklch(38% 0.02 250); --tier-2-shine: oklch(96% 0.005 250);
+  --tier-3-fill: oklch(86% 0.15 92); --tier-3-rim: oklch(62% 0.13 78); --tier-3-ink: oklch(40% 0.08 70); --tier-3-shine: oklch(95% 0.09 98);
+  --tier-4-fill: oklch(70% 0.14 160); --tier-4-rim: oklch(45% 0.11 162); --tier-4-ink: oklch(99% 0.01 160); --tier-4-shine: oklch(84% 0.1 160);
+  --tier-5-fill: oklch(60% 0.16 258); --tier-5-rim: oklch(40% 0.14 262); --tier-5-ink: oklch(99% 0.01 250); --tier-5-shine: oklch(76% 0.11 250);
+  --tier-6-fill: oklch(58% 0.18 305); --tier-6-rim: oklch(38% 0.15 305); --tier-6-ink: oklch(99% 0.01 305); --tier-6-shine: oklch(75% 0.12 305);
+  --tier-7-fill: oklch(90% 0.07 215); --tier-7-rim: oklch(55% 0.13 235); --tier-7-ink: oklch(36% 0.1 240); --tier-7-shine: oklch(98% 0.03 200); --tier-7-ray: oklch(80% 0.14 85);
+}
+
+:root {
+  --font-display: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-body: var(--font-display);
+  --font-outlier: ui-monospace, "Cascadia Mono", "D2Coding", Consolas, monospace;
+
+  --radius-card: 24px; --radius-stock: 16px; --radius-input: 14px; --radius-pill: 999px; --rule-hair: 1px;
+  --shadow-card: 0 1px 2px oklch(20% 0.014 255 / 0.06), 0 12px 28px -14px oklch(20% 0.014 255 / 0.22);
+  --shadow-paper: drop-shadow(0 0 0.6px oklch(20% 0.014 255 / 0.28)) drop-shadow(1.5px 2.5px 1.5px oklch(20% 0.014 255 / 0.08)) drop-shadow(6px 14px 16px oklch(20% 0.014 255 / 0.1));
+  --shadow-bar: 0 -10px 24px -18px oklch(20% 0.014 255 / 0.3);
+  --shadow-lift: 0 1px 2px oklch(20% 0.014 255 / 0.08), 0 18px 36px -16px oklch(20% 0.014 255 / 0.32);
+  --tracking-display: -0.02em; --display-weight: 700; --body-weight: 500;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* 종이 결 (Hum: 생성한 결, 사진이 아님) */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.12 0 0 0 0 0.12 0 0 0 0 0.14 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+
+  /* 앱 셸 */
+  --app-width: 560px; --app-width-wide: 960px;
+  --appbar-h: 56px; --tabbar-h: 68px;
+  --control-h: 52px; --control-h-s: 40px;
+}
+
+/* 내 설정 > 화면 > 대비 높이기: 흐린 글씨와 선을 진하게 (state/prefsStore.js) */
+html[data-contrast='high'], html[data-contrast='high'] :is(.ink-surface, .ink-view__paper, .paper-scan) { --color-muted: oklch(32% 0.014 255); --color-ink-2: oklch(24% 0.014 255); --color-panel-edge: oklch(24% 0.014 255); --color-rule: oklch(62% 0.016 95); --color-edge: oklch(58% 0.04 88); }
+
+/* 내 설정 > 화면 > 화면 색(2026-12-01 사용자 결정): 밤의 남색 종이. 남색 잉크가 바탕, 미색 종이가 글자가 된다.
+ * 노랑·민트·하늘 바탕은 밝게 두고 그 위의 글자는 늘 --color-accent-ink를 쓴다. 배지 색(--tier-1~7)은 그대로다. */
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --color-paper: oklch(20% 0.022 258); --color-paper-2: oklch(28.5% 0.026 258); --color-paper-3: oklch(33% 0.028 258);
+  --color-card: oklch(24.5% 0.025 258); --color-fringe: oklch(26% 0.025 258);
+  --color-ink: oklch(95% 0.014 95); --color-ink-2: oklch(87% 0.016 95); --color-muted: oklch(77% 0.016 95);
+  --color-rule: oklch(39% 0.028 258); --color-edge: oklch(44% 0.035 258);
+  --color-accent-deep: oklch(66% 0.145 90);
+  --color-accent-2: oklch(78% 0.105 248); --color-focus: oklch(80% 0.11 248);
+  --color-mint-deep: oklch(82% 0.13 155); --color-coral-deep: oklch(80% 0.11 24);
+  --color-error: oklch(80% 0.11 24); --color-success: oklch(82% 0.13 152);
+  --color-mint-soft: oklch(32% 0.05 158); --color-coral-soft: oklch(32% 0.055 22);
+  --color-sugar-soft: oklch(32% 0.045 240); --color-accent-soft: oklch(33% 0.045 92);
+  --color-raised: oklch(40% 0.035 258);
+  --color-panel: oklch(34% 0.05 258); --color-panel-edge: oklch(14% 0.02 258);
+  --color-shade: oklch(8% 0.012 258);
+  --color-chart-mine: oklch(66% 0.13 58); --color-chart-ai: oklch(62% 0.15 252); --color-chart-final: oklch(65% 0.14 155);
+  --color-likert-1: oklch(74% 0.14 42); --color-likert-2: oklch(49% 0.095 48); --color-likert-3: oklch(37% 0.008 258); --color-likert-4: oklch(53.5% 0.125 252); --color-likert-5: oklch(80% 0.105 248);
+  --color-likert-ink-strong: oklch(18% 0.014 255); --color-likert-ink-soft: oklch(97% 0.012 95);
+  --shadow-card: 0 1px 2px oklch(8% 0.012 258 / 0.3), 0 12px 28px -14px oklch(8% 0.012 258 / 0.7);
+  --shadow-paper: drop-shadow(0 0 0.6px oklch(8% 0.012 258 / 0.6)) drop-shadow(6px 14px 16px oklch(8% 0.012 258 / 0.35));
+  --shadow-bar: 0 -10px 24px -18px oklch(8% 0.012 258 / 0.8);
+  --shadow-lift: 0 1px 2px oklch(8% 0.012 258 / 0.4), 0 18px 36px -16px oklch(8% 0.012 258 / 0.8);
+}
+html[data-theme='dark'][data-contrast='high'] { --color-muted: oklch(89% 0.014 95); --color-ink-2: oklch(92% 0.014 95); --color-rule: oklch(60% 0.028 258); --color-edge: oklch(64% 0.035 258); }
+/* 밝은 종이 안의 글자와 기본 부품도 밝은 화면의 것으로 */
+:is(.ink-surface, .ink-view__paper, .paper-scan) { color-scheme: light; color: var(--color-ink); }
