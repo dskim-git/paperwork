@@ -3,7 +3,13 @@
  *
  * 읽기 화면과 고치기 화면을 나누지 않았다. 사용자가 한 명이고, 논문 기록은
  * 며칠에 걸쳐 조금씩 채우는 일이라 늘 고칠 수 있는 편이 손이 덜 간다.
- * 대신 참고문헌은 맨 위에 크게, 적는 즉시 다시 만들어 보여 준다.
+ *
+ * 화면은 위에서 아래로:
+ *   1. 참고문헌(크게) + 기록 항목 체크리스트. 어느 칸이 비었는지 여기서 한눈에 보고, 누르면 그 칸으로 간다.
+ *   2. PDF — 폼 밖에 둔다(파일 입력이 폼의 값에 섞이지 않게). 빨리 열어 읽는 것이 이 앱의 중심이라 위에 있다.
+ *   3. 서지 — 제목이 있으면 접혀 있고 요약 한 줄만 보인다.
+ *   4. 기록 — 늘 펼쳐져 있다. 긴 목록(주제 번호, 이어지는 곳)은 고른 것만 칩으로 보이고 누르면 펼친다.
+ *   5. 참고문헌을 손으로 고쳐 쓰기(접힘)
  *
  * 참고문헌 입력란(사람이 고쳐 쓴 것)은 맨 아래다. 위의 조각을 적으면 저절로 만들어지는 것이
  * 기본이고, 맨 위에 두면 "여기에 참고문헌을 적는 화면"으로 읽혀 조각을 안 적게 된다.
@@ -20,8 +26,33 @@ import {
 import { TOPIC_GROUPS } from '../../data/seed/topics.js';
 import { ANCHOR_KINDS } from '../../data/seed/anchors.js';
 import * as store from '../../data/store.js';
-import { esc, render } from '../../ui/dom.js';
+import { delegate, esc, render } from '../../ui/dom.js';
+import { bindPickers, pickerHtml, revealField } from '../../ui/picker.js';
 import { filesPanel } from './files-panel.js';
+
+/** 체크리스트의 항목이 가리키는 칸. */
+const FIELD_TARGET = {
+  title: 'f-title',
+  topicCodes: 'picker-topicCodes',
+  role: 'f-role',
+  overview: 'f-overview',
+  keyFindings: 'f-keyFindings',
+  relation: 'f-relation',
+  anchorIds: 'picker-anchorIds',
+  limitations: 'f-limitations',
+};
+
+function biblioSummary(p) {
+  const parts = [p.journal, p.year, p.doi ? `DOI ${p.doi}` : p.url ? '주소 있음' : ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '학술지, 연도, DOI를 적어 두면 참고문헌이 완성됩니다.';
+}
+
+function checklistHtml(p) {
+  return RECORD_FIELDS.map((f) => {
+    const done = f.filled(p);
+    return `<li><button type="button" class="check-chip ${done ? 'done' : ''}" data-jump="${FIELD_TARGET[f.key]}"><span class="mark">${done ? '✓' : '○'}</span>${esc(f.label)}</button></li>`;
+  }).join('');
+}
 
 export function paperEditorView(params, outlet) {
   const isNew = !params.id;
@@ -36,146 +67,181 @@ export function paperEditorView(params, outlet) {
   const topics = store.all('topics').sort((a, b) => a.position - b.position);
   const anchors = store.all('anchors').sort((a, b) => a.position - b.position);
 
+  const topicGroups = TOPIC_GROUPS.map((g) => ({
+    title: `${g.code}. ${g.title}`,
+    items: topics.filter((t) => t.group === g.code).map((t) => ({ value: t.code, code: t.code, label: t.title })),
+  }));
+  const anchorGroups = ANCHOR_KINDS.map((k) => ({
+    title: k.title,
+    items: anchors.filter((x) => x.kind === k.kind).map((x) => ({
+      value: x.id, label: x.title, indent: !!x.parent, hint: x.text && x.kind !== 'stage' ? x.text : '',
+    })),
+  }));
+
+  const currentStatus = PAPER_STATUSES.find((s) => s.value === paper.status) ?? PAPER_STATUSES[1];
+
   render(outlet, `
-    <div class="page-head">
-      <a href="#/papers" class="muted small">← 논문 목록</a>
-    </div>
-    <div class="cite-box">
-      <div class="cite-text" id="cite-preview">${buildCitation(paper).html || '<span class="muted">조각을 적으면 참고문헌이 여기 만들어집니다.</span>'}</div>
-      <div class="small muted" id="cite-note"></div>
-    </div>
-
-    ${isNew ? '' : '<div id="files-host"></div>'}
-
-    <form id="paper-form" class="paper-form" autocomplete="off">
-      <section class="form-section">
-        <h2>서지 <span class="muted small">참고문헌을 만드는 조각</span></h2>
-        <div class="field">
-          <label for="f-title">제목</label>
-          <input id="f-title" name="title" value="${esc(paper.title)}" required />
-        </div>
-        <div class="field">
-          <label for="f-authors">저자 <span class="muted small">한 줄에 한 사람. 영문은 "성, 이름"으로 갈라 적는다. 한글과 기관은 그대로.</span></label>
-          <textarea id="f-authors" name="authors" rows="3" placeholder="Kim, Daesoo&#10;이경화&#10;한국교육과정평가원">${esc(formatAuthorsInput(paper.authors))}</textarea>
-        </div>
-        <div class="field-row">
-          <div class="field"><label for="f-year">연도</label><input id="f-year" name="year" inputmode="numeric" value="${esc(paper.year ?? '')}" placeholder="모르면 비움" /></div>
-          <div class="field"><label for="f-language">원문 언어</label>
-            <select id="f-language" name="language">${LANGUAGES.map((l) => `<option value="${l.value}" ${paper.language === l.value ? 'selected' : ''}>${l.label}</option>`).join('')}</select></div>
-          <div class="field"><label for="f-origin">국내·국외</label>
-            <select id="f-origin" name="origin">${ORIGINS.map((o) => `<option value="${o.value}" ${paper.origin === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}</select></div>
-          <div class="field check"><label><input type="checkbox" name="isPreprint" ${paper.isPreprint ? 'checked' : ''} /> 심사 전 원고</label></div>
-        </div>
-        <div class="field"><label for="f-journal">학술지·학회·발행처</label><input id="f-journal" name="journal" value="${esc(paper.journal)}" /></div>
-        <div class="field-row">
-          <div class="field"><label for="f-volume">권</label><input id="f-volume" name="volume" value="${esc(paper.volume)}" /></div>
-          <div class="field"><label for="f-issue">호</label><input id="f-issue" name="issue" value="${esc(paper.issue)}" /></div>
-          <div class="field"><label for="f-pages">쪽</label><input id="f-pages" name="pages" value="${esc(paper.pages)}" placeholder="1531-1551" /></div>
-        </div>
-        <div class="field-row">
-          <div class="field grow"><label for="f-doi">DOI</label><input id="f-doi" name="doi" value="${esc(paper.doi ?? '')}" placeholder="10.1007/…" /></div>
-          <div class="field grow"><label for="f-url">주소 <span class="muted small">DOI가 없을 때</span></label><input id="f-url" name="url" value="${esc(paper.url)}" /></div>
-        </div>
-        <details>
-          <summary class="muted small">초록, 키워드</summary>
-          <div class="field"><label for="f-abstract">초록</label><textarea id="f-abstract" name="abstract" rows="5">${esc(paper.abstract)}</textarea></div>
-          <div class="field"><label for="f-keywords">키워드</label><input id="f-keywords" name="keywords" value="${esc(paper.keywords)}" /></div>
-        </details>
-      </section>
-
-      <section class="form-section">
-        <h2>기록 <span class="muted small" id="filled-count">${countFilled(paper)}/${RECORD_FIELDS.length} 채움</span></h2>
-
-        <div class="field">
-          <label>확인 상태 <span class="muted small">앞으로만 간다. 전문을 읽기 전에는 논문에 인용하지 않는다.</span></label>
-          <div class="radio-row">
-            ${PAPER_STATUSES.map((s) => `<label class="radio"><input type="radio" name="status" value="${s.value}" ${paper.status === s.value ? 'checked' : ''} /> ${s.label}<span class="muted small"> · ${s.hint}</span></label>`).join('')}
-          </div>
-        </div>
-
-        <div class="field">
-          <label>주제 번호 <span class="muted small">여러 개 가능</span></label>
-          <div class="check-groups">
-            ${TOPIC_GROUPS.map((g) => `
-              <details class="check-group" ${topics.some((t) => t.group === g.code && (paper.topicCodes ?? []).includes(t.code)) ? 'open' : ''}>
-                <summary>${esc(g.code)}. ${esc(g.title)}</summary>
-                ${topics.filter((t) => t.group === g.code).map((t) => `
-                  <label class="check-item"><input type="checkbox" name="topicCodes" value="${esc(t.code)}" ${(paper.topicCodes ?? []).includes(t.code) ? 'checked' : ''} /> <span class="mono">${esc(t.code)}</span> ${esc(t.title)}</label>`).join('')}
-              </details>`).join('')}
-          </div>
-        </div>
-
-        <div class="field-row">
-          <div class="field grow">
-            <label for="f-role">맡는 일 <span class="muted small">논문에서 이 문헌이 하는 일 하나</span></label>
-            <select id="f-role" name="role">
-              <option value="">아직 정하지 않음</option>
-              ${PAPER_ROLES.map((r) => `<option value="${esc(r)}" ${paper.role === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label for="f-relation">내 연구와의 관계</label>
-            <select id="f-relation" name="relation">
-              <option value="">아직 정하지 않음</option>
-              ${RELATIONS.map((r) => `<option value="${r.value}" ${paper.relation === r.value ? 'selected' : ''}>${r.label}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field grow">
-            <label for="f-relationNote">관계 한 줄</label>
-            <input id="f-relationNote" name="relationNote" value="${esc(paper.relationNote)}" placeholder="상반: 순서 조건 사이에 학습 차이가 없었다" />
-          </div>
-        </div>
-
-        <div class="field"><label for="f-overview">연구 개요 <span class="muted small">대상(학교급, 인원), 과제, 설계, 측정</span></label><textarea id="f-overview" name="overview" rows="3">${esc(paper.overview)}</textarea></div>
-        <div class="field"><label for="f-keyFindings">핵심 결과 <span class="muted small">한두 문장과 쪽 번호. 직접 인용할 문장은 읽기 작업대에서 기록으로 남긴다.</span></label><textarea id="f-keyFindings" name="keyFindings" rows="4">${esc(paper.keyFindings)}</textarea></div>
-
-        <div class="field">
-          <label>이어지는 곳 <span class="muted small">수업 단계, 설계 원리, 연구 문제</span></label>
-          <div class="check-groups">
-            ${ANCHOR_KINDS.map((k) => `
-              <details class="check-group" ${anchors.some((x) => x.kind === k.kind && (paper.anchorIds ?? []).includes(x.id)) ? 'open' : ''}>
-                <summary>${esc(k.title)}</summary>
-                ${anchors.filter((x) => x.kind === k.kind).map((x) => `
-                  <label class="check-item ${x.parent ? 'indent' : ''}"><input type="checkbox" name="anchorIds" value="${esc(x.id)}" ${(paper.anchorIds ?? []).includes(x.id) ? 'checked' : ''} /> ${esc(x.title)}${x.text && x.kind !== 'stage' ? ` <span class="muted small">${esc(x.text)}</span>` : ''}</label>`).join('')}
-              </details>`).join('')}
-          </div>
-        </div>
-
-        <div class="field"><label for="f-limitations">한계 <span class="muted small">내 연구가 메울 수 있는 빈 곳</span></label><textarea id="f-limitations" name="limitations" rows="3">${esc(paper.limitations)}</textarea></div>
-        <div class="field"><label for="f-memo">메모 <span class="muted small">출발점으로 삼은 까닭, 확인할 것 등</span></label><textarea id="f-memo" name="memo" rows="3">${esc(paper.memo)}</textarea></div>
-      </section>
-
-      <section class="form-section">
-        <details ${paper.citationOverride ? 'open' : ''}>
-          <summary class="muted small">참고문헌을 손으로 고쳐 쓰기 <span class="muted">(비워 두면 위 조각으로 만든다)</span></summary>
-          <div class="field"><textarea name="citationOverride" rows="3">${esc(paper.citationOverride)}</textarea></div>
-        </details>
-      </section>
-
-      <div class="form-actions">
-        <button type="submit" class="primary">${isNew ? '논문 넣기' : '저장'} <span class="muted small">Ctrl+Enter</span></button>
-        <span id="form-message" class="small"></span>
-        ${isNew ? '' : `<button type="button" class="danger-soft" data-action="delete">지우기</button>`}
+    <div class="page narrow">
+      <div class="page-head">
+        <a href="#/papers" class="muted small">← 논문 목록</a>
       </div>
-    </form>
+
+      <div class="card cite-card">
+        <div class="cite-text" id="cite-preview">${buildCitation(paper).html || '<span class="muted">조각을 적으면 참고문헌이 여기 만들어집니다.</span>'}</div>
+        <div class="small muted cite-note" id="cite-note"></div>
+        <ul class="checklist" id="checklist">
+          <li class="checklist-label">기록 항목 <span id="filled-count">${countFilled(paper)}/${RECORD_FIELDS.length}</span> 채움 · 누르면 그 칸으로 갑니다</li>
+          ${checklistHtml(paper)}
+        </ul>
+      </div>
+
+      ${isNew ? '' : '<div id="files-host"></div>'}
+
+      <form id="paper-form" class="paper-form" autocomplete="off">
+        <details class="card section-card" id="sec-biblio" ${isNew || !paper.title ? 'open' : ''}>
+          <summary>
+            <h2>서지</h2>
+            <span class="section-summary" id="biblio-summary">${esc(biblioSummary(paper))}</span>
+            <span class="open-hint">고치기</span>
+          </summary>
+          <div class="section-body">
+            <div class="field">
+              <label for="f-title">제목</label>
+              <input id="f-title" name="title" value="${esc(paper.title)}" required placeholder="원문 제목 그대로" />
+            </div>
+            <div class="field">
+              <label for="f-authors">저자 <span class="muted">한 줄에 한 사람. 영문은 "성, 이름". 한글과 기관은 그대로</span></label>
+              <textarea id="f-authors" name="authors" rows="3" placeholder="Kim, Daesoo&#10;이경화&#10;한국교육과정평가원">${esc(formatAuthorsInput(paper.authors))}</textarea>
+            </div>
+            <div class="grid-4">
+              <div class="field"><label for="f-year">연도</label><input id="f-year" name="year" inputmode="numeric" value="${esc(paper.year ?? '')}" placeholder="모르면 비움" /></div>
+              <div class="field"><label for="f-language">원문 언어</label>
+                <select id="f-language" name="language">${LANGUAGES.map((l) => `<option value="${l.value}" ${paper.language === l.value ? 'selected' : ''}>${l.label}</option>`).join('')}</select></div>
+              <div class="field"><label for="f-origin">국내·국외</label>
+                <select id="f-origin" name="origin">${ORIGINS.map((o) => `<option value="${o.value}" ${paper.origin === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}</select></div>
+              <div class="field check"><label><input type="checkbox" name="isPreprint" ${paper.isPreprint ? 'checked' : ''} /> 심사 전 원고</label></div>
+            </div>
+            <div class="field"><label for="f-journal">학술지 · 학회 · 발행처</label><input id="f-journal" name="journal" value="${esc(paper.journal)}" /></div>
+            <div class="grid-3">
+              <div class="field"><label for="f-volume">권</label><input id="f-volume" name="volume" value="${esc(paper.volume)}" /></div>
+              <div class="field"><label for="f-issue">호</label><input id="f-issue" name="issue" value="${esc(paper.issue)}" /></div>
+              <div class="field"><label for="f-pages">쪽</label><input id="f-pages" name="pages" value="${esc(paper.pages)}" placeholder="1531-1551" /></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label for="f-doi">DOI</label><input id="f-doi" name="doi" value="${esc(paper.doi ?? '')}" placeholder="10.1007/…" /></div>
+              <div class="field"><label for="f-url">주소 <span class="muted">DOI가 없을 때</span></label><input id="f-url" name="url" value="${esc(paper.url)}" /></div>
+            </div>
+            <details class="plain">
+              <summary class="muted small">초록, 키워드</summary>
+              <div class="field" style="margin-top: var(--space-3)"><label for="f-abstract">초록</label><textarea id="f-abstract" name="abstract" rows="5">${esc(paper.abstract)}</textarea></div>
+              <div class="field"><label for="f-keywords">키워드</label><input id="f-keywords" name="keywords" value="${esc(paper.keywords)}" /></div>
+            </details>
+          </div>
+        </details>
+
+        <section class="card section-card" id="sec-record">
+          <div class="section-head">
+            <h2>기록</h2>
+            <span class="section-summary">읽으며 채우는 아홉 항목</span>
+          </div>
+          <div class="section-body">
+            <div class="field">
+              <span class="label">확인 상태 <span class="muted">앞으로만 간다</span></span>
+              <div class="segmented" role="radiogroup">
+                ${PAPER_STATUSES.map((s) => `<label class="seg"><input type="radio" name="status" value="${s.value}" ${paper.status === s.value ? 'checked' : ''} /><span>${s.label}</span></label>`).join('')}
+              </div>
+              <p class="hint" id="status-hint">${esc(currentStatus.hint)}</p>
+            </div>
+
+            <div class="field">
+              <span class="label">주제 번호 <span class="muted">여러 개 가능</span></span>
+              ${pickerHtml({ name: 'topicCodes', groups: topicGroups, selected: paper.topicCodes, addLabel: '주제 고르기', emptyText: '아직 주제가 없습니다' })}
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label for="f-role">맡는 일 <span class="muted">이 문헌이 내 논문에서 하는 일 하나</span></label>
+                <select id="f-role" name="role">
+                  <option value="">아직 정하지 않음</option>
+                  ${PAPER_ROLES.map((r) => `<option value="${esc(r)}" ${paper.role === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-relation">내 연구와의 관계</label>
+                <select id="f-relation" name="relation">
+                  <option value="">아직 정하지 않음</option>
+                  ${RELATIONS.map((r) => `<option value="${r.value}" ${paper.relation === r.value ? 'selected' : ''}>${r.label}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="f-relationNote">관계 한 줄</label>
+              <input id="f-relationNote" name="relationNote" value="${esc(paper.relationNote)}" placeholder="예: 상반 — 순서 조건 사이에 학습 차이가 없었다" />
+            </div>
+
+            <hr class="form-divider" />
+
+            <div class="field"><label for="f-overview">연구 개요 <span class="muted">대상(학교급, 인원), 과제, 설계, 측정</span></label><textarea id="f-overview" name="overview" rows="3">${esc(paper.overview)}</textarea></div>
+            <div class="field"><label for="f-keyFindings">핵심 결과 <span class="muted">한두 문장과 쪽 번호. 직접 인용은 읽기 작업대에서 기록으로</span></label><textarea id="f-keyFindings" name="keyFindings" rows="4">${esc(paper.keyFindings)}</textarea></div>
+            <div class="field"><label for="f-limitations">한계 <span class="muted">내 연구가 메울 수 있는 빈 곳</span></label><textarea id="f-limitations" name="limitations" rows="3">${esc(paper.limitations)}</textarea></div>
+
+            <hr class="form-divider" />
+
+            <div class="field">
+              <span class="label">이어지는 곳 <span class="muted">수업 단계, 설계 원리, 연구 문제</span></span>
+              ${pickerHtml({ name: 'anchorIds', groups: anchorGroups, selected: paper.anchorIds, addLabel: '이어지는 곳 고르기', emptyText: '아직 이어진 곳이 없습니다' })}
+            </div>
+
+            <div class="field"><label for="f-memo">메모 <span class="muted">출발점으로 삼은 까닭, 확인할 것</span></label><textarea id="f-memo" name="memo" rows="3">${esc(paper.memo)}</textarea></div>
+          </div>
+        </section>
+
+        <details class="card section-card" ${paper.citationOverride ? 'open' : ''}>
+          <summary>
+            <h2>참고문헌을 손으로 고쳐 쓰기</h2>
+            <span class="section-summary">비워 두면 서지 조각으로 만든다</span>
+          </summary>
+          <div class="section-body">
+            <div class="field"><textarea name="citationOverride" rows="3">${esc(paper.citationOverride)}</textarea></div>
+          </div>
+        </details>
+
+        <div class="form-actions">
+          <button type="submit" class="primary">${isNew ? '논문 넣기' : '저장'} <span class="muted small">Ctrl+Enter</span></button>
+          <span id="form-message" class="small"></span>
+          ${isNew ? '' : `<button type="button" class="danger-soft small" data-action="delete">지우기</button>`}
+        </div>
+      </form>
+    </div>
   `);
 
   const form = outlet.querySelector('#paper-form');
   const preview = outlet.querySelector('#cite-preview');
   const citeNote = outlet.querySelector('#cite-note');
   const filledCount = outlet.querySelector('#filled-count');
+  const checklist = outlet.querySelector('#checklist');
+  const biblioSummaryEl = outlet.querySelector('#biblio-summary');
+  const statusHint = outlet.querySelector('#status-hint');
   const message = outlet.querySelector('#form-message');
 
   const refresh = () => {
     const { paper: draft } = readPaperForm(new FormData(form));
-    const citation = buildCitation({ ...paper, ...draft });
+    const merged = { ...paper, ...draft };
+    const citation = buildCitation(merged);
     preview.innerHTML = citation.html || '<span class="muted">조각을 적으면 참고문헌이 여기 만들어집니다.</span>';
     citeNote.textContent = citation.overridden ? '손으로 고쳐 쓴 참고문헌입니다. 조각을 고쳐도 바뀌지 않습니다.' : '';
-    filledCount.textContent = `${countFilled(draft)}/${RECORD_FIELDS.length} 채움`;
+    filledCount.textContent = `${countFilled(draft)}/${RECORD_FIELDS.length}`;
+    checklist.querySelectorAll('li:not(.checklist-label)').forEach((li) => li.remove());
+    checklist.insertAdjacentHTML('beforeend', checklistHtml(draft));
+    biblioSummaryEl.textContent = biblioSummary(merged);
+    statusHint.textContent = PAPER_STATUSES.find((s) => s.value === draft.status)?.hint ?? '';
   };
   form.addEventListener('input', refresh);
   form.addEventListener('change', refresh);
   refresh();
+
+  const stopPickers = bindPickers(form);
+  const stopJump = delegate(outlet, 'click', '[data-jump]', (_e, b) => revealField(outlet.querySelector(`#${b.dataset.jump}`)));
 
   let deleteArmed = false;
 
@@ -184,6 +250,7 @@ export function paperEditorView(params, outlet) {
     if (errors.length) {
       message.textContent = errors.join(' ');
       message.className = 'small tag bad';
+      if (!draft.title) revealField(outlet.querySelector('#f-title'));
       return;
     }
     message.textContent = '저장하는 중…';
@@ -230,5 +297,5 @@ export function paperEditorView(params, outlet) {
 
   const filesHost = outlet.querySelector('#files-host');
   const stopFiles = filesHost ? filesPanel(filesHost, paper) : null;
-  return () => { stopFiles?.(); };
+  return () => { stopFiles?.(); stopPickers(); stopJump(); };
 }

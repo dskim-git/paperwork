@@ -4,6 +4,9 @@
  * "근거가 없는 주장이 한눈에 보여야 한다." 주제 번호마다 모은 논문 수, 읽은 수,
  * 주장과 근거 없는 주장 수를 보인다. 위에는 경고와 다음 읽을 것.
  *
+ * 위에는 숫자 네 칸과 빈 곳, 다음 읽을 것. 주제 표는 묶음마다 접히고, 기본은 네 숫자만
+ * 보인다(논문, 전문, 주장, 근거 없음). "자세히 보기"를 누르면 나머지 열이 나온다.
+ *
  * 셈은 전부 화면에서 한다. Firestore에 집계를 두면 저장할 때마다 두 곳을 고쳐야 하고,
  * 어긋나면 어느 쪽이 맞는지 알 수 없다. 자료가 수천 건이어도 셈은 한순간이다.
  */
@@ -11,7 +14,7 @@
 import { PAPER_STATUSES } from '../../data/papers.js';
 import * as store from '../../data/store.js';
 import { TOPIC_GROUPS } from '../../data/seed/topics.js';
-import { count, esc, render } from '../../ui/dom.js';
+import { count, delegate, esc, render } from '../../ui/dom.js';
 
 /** 주제 하나의 셈. 순수 함수라 검사할 수 있다. */
 export function tallyTopic(code, papers, claims, evidence) {
@@ -63,7 +66,11 @@ export function nextReadingStep(topics, papers) {
   return null;
 }
 
+const DETAIL_KEY = 'paperwork.dashDetail';
+
 export function dashboardView(_params, outlet) {
+  let detail = localStorage.getItem(DETAIL_KEY) === '1';
+
   const draw = () => {
     if (!store.isReady()) {
       render(outlet, `<p class="empty">자료를 불러오는 중…</p>`);
@@ -77,71 +84,109 @@ export function dashboardView(_params, outlet) {
 
     const tallies = new Map(topics.map((t) => [t.code, tallyTopic(t.code, papers, claims, evidence)]));
 
+    const fulltext = papers.filter((p) => p.status === 'fulltext').length;
+    const unsupported = [...tallies.values()].reduce((n, t) => n + t.unsupported, 0);
+    const topicsWithPapers = [...tallies.values()].filter((t) => t.total > 0).length;
+
     const alerts = [];
     const noTopic = papers.filter((p) => !(p.topicCodes ?? []).length).length;
-    if (noTopic) alerts.push(`주제 번호가 없는 논문 ${noTopic}편`);
+    if (noTopic) alerts.push({ text: `주제 번호가 없는 논문 ${noTopic}편`, href: '#/papers' });
     const noRole = papers.filter((p) => !p.role).length;
-    if (noRole) alerts.push(`맡는 일이 비어 있는 논문 ${noRole}편`);
-    const unsupported = [...tallies.values()].reduce((n, t) => n + t.unsupported, 0);
-    if (unsupported) alerts.push(`근거 없는 주장 ${unsupported}개`);
+    if (noRole) alerts.push({ text: `맡는 일이 비어 있는 논문 ${noRole}편`, href: '#/papers?role=__none' });
+    if (unsupported) alerts.push({ text: `근거 없는 주장 ${unsupported}개`, href: '#/claims' });
     const questions = claims.filter((c) => c.kind === 'question').length;
-    if (questions) alerts.push(`아직 "확인할 질문"인 채로 남은 것 ${questions}개`);
+    if (questions) alerts.push({ text: `아직 "확인할 질문"인 채로 남은 것 ${questions}개`, href: '#/claims' });
 
     const next = nextReadingStep(topics, papers);
 
     const groups = TOPIC_GROUPS.map((group) => {
       const rows = topics.filter((t) => t.group === group.code);
       const sum = rows.reduce((n, t) => n + tallies.get(t.code).total, 0);
+      const read = rows.reduce((n, t) => n + tallies.get(t.code).byStatus.fulltext, 0);
+      const gaps = rows.reduce((n, t) => n + tallies.get(t.code).unsupported, 0);
       return `
-        <section class="dash-group">
-          <h2>${esc(group.code)}. ${esc(group.title)} <span class="muted">논문 ${sum}편</span></h2>
+        <details class="card dash-group" open>
+          <summary>
+            <span>${esc(group.code)}. ${esc(group.title)}</span>
+            <span class="muted">논문 ${sum}편 · 전문 ${read}편</span>
+            <span class="spacer"></span>
+            ${gaps ? `<span class="tag warn">근거 없음 ${gaps}</span>` : ''}
+          </summary>
           <table>
             <thead>
               <tr>
-                <th>번호</th><th>주제</th><th class="role">맡는 일</th>
-                <th class="num">논문</th><th class="num">전문</th><th class="num">초록</th><th class="num">후보</th>
-                <th class="num">국내/국외</th><th class="num">주장</th><th class="num">근거 없음</th><th class="num">반대 근거</th>
+                <th>번호</th><th>주제</th><th class="role detail">맡는 일</th>
+                <th class="num">논문</th><th class="num">전문</th>
+                <th class="num detail">초록</th><th class="num detail">후보</th><th class="num detail">국내/국외</th>
+                <th class="num">주장</th><th class="num">근거 없음</th><th class="num detail">반대 근거</th>
               </tr>
             </thead>
             <tbody>
               ${rows.map((t) => topicRow(t, tallies.get(t.code))).join('')}
             </tbody>
           </table>
-        </section>`;
+        </details>`;
     });
 
     render(outlet, `
-      <h1>현황판</h1>
-      ${alerts.length
-        ? `<div class="dash-alerts">${alerts.map((a) => `<div class="dash-alert">${esc(a)}</div>`).join('')}</div>`
-        : `<div class="dash-alerts"><div class="dash-alert ok">빈 곳이 없습니다.</div></div>`}
-      ${next ? `
-        <div class="dash-next">
-          <strong>다음 읽을 것</strong> <span class="muted small">읽는 순서 ${next.step}단계</span><br />
-          ${next.topics.map((t) => `<span class="tag">${esc(t.code)}</span> ${esc(t.title)}`).join('<br />')}
-        </div>` : ''}
-      ${groups.join('')}
+      <div class="page dash" data-detail="${detail ? '1' : '0'}">
+        <div class="page-head">
+          <h1>현황판</h1>
+          <div class="actions">
+            <button type="button" class="small dash-detail-toggle" data-action="toggle-detail">${detail ? '간단히 보기' : '자세히 보기'}</button>
+          </div>
+        </div>
+
+        <div class="stat-row">
+          <div class="stat"><div class="label">논문</div><div class="value">${papers.length}</div><div class="sub">전문 읽음 ${fulltext}편</div></div>
+          <div class="stat"><div class="label">논문이 있는 주제</div><div class="value">${topicsWithPapers}<span class="muted small"> / ${topics.length}</span></div><div class="sub">비어 있는 주제 ${topics.length - topicsWithPapers}개</div></div>
+          <div class="stat ${unsupported ? 'warn' : ''}"><div class="label">주장</div><div class="value">${claims.length}</div><div class="sub">근거 없음 ${unsupported}개</div></div>
+          <div class="stat"><div class="label">다음 읽을 것</div><div class="value">${next ? `${next.step}<span class="muted small">단계</span>` : '—'}</div><div class="sub">${next ? '읽는 순서 8단계 가운데' : '모든 단계에 전문을 읽었다'}</div></div>
+        </div>
+
+        <div class="card">
+          <h2>빈 곳</h2>
+          ${alerts.length
+            ? `<div class="dash-alerts">${alerts.map((a) => `<a class="dash-alert" href="${a.href}">${esc(a.text)}</a>`).join('')}</div>`
+            : `<div class="dash-alerts"><span class="dash-alert ok">빈 곳이 없습니다.</span></div>`}
+          ${next ? `
+            <h2 style="margin-top: var(--space-5)">다음 읽을 것 <span class="muted">읽는 순서 ${next.step}단계</span></h2>
+            <ul class="dash-next-list">
+              ${next.topics.map((t) => `<li><span class="tag mono">${esc(t.code)}</span><a href="#/papers?topic=${encodeURIComponent(t.code)}">${esc(t.title)}</a></li>`).join('')}
+            </ul>` : ''}
+        </div>
+
+        ${groups.join('')}
+      </div>
     `);
   };
 
+  const stopToggle = delegate(outlet, 'click', '[data-action="toggle-detail"]', () => {
+    detail = !detail;
+    localStorage.setItem(DETAIL_KEY, detail ? '1' : '0');
+    draw();
+  });
+
   draw();
-  return store.subscribe(draw);
+  const unsubscribe = store.subscribe(draw);
+  return () => { unsubscribe(); stopToggle(); };
 }
 
 function topicRow(topic, t) {
   const candidates = t.byStatus.remembered + t.byStatus.found + t.byStatus.bibliography;
+  const empty = t.total === 0 && t.claims === 0;
   return `
-    <tr>
+    <tr class="${empty ? 'row-empty' : ''}">
       <td class="code"><a href="#/papers?topic=${encodeURIComponent(topic.code)}">${esc(topic.code)}</a></td>
       <td>${esc(topic.title)}</td>
-      <td class="role small">${esc(topic.role)}</td>
+      <td class="role small detail">${esc(topic.role)}</td>
       <td class="num">${count(t.total)}</td>
       <td class="num">${count(t.byStatus.fulltext)}</td>
-      <td class="num">${count(t.byStatus.abstract)}</td>
-      <td class="num">${count(candidates)}</td>
-      <td class="num">${count(t.domestic)}/${count(t.foreign)}</td>
+      <td class="num detail">${count(t.byStatus.abstract)}</td>
+      <td class="num detail">${count(candidates)}</td>
+      <td class="num detail">${count(t.domestic)}/${count(t.foreign)}</td>
       <td class="num">${count(t.claims)}</td>
       <td class="num">${t.unsupported ? `<span class="tag warn">${t.unsupported}</span>` : count(0)}</td>
-      <td class="num">${count(t.contradicting)}</td>
+      <td class="num detail">${count(t.contradicting)}</td>
     </tr>`;
 }

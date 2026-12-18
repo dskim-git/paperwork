@@ -25,8 +25,8 @@ export function filesPanel(host, paper) {
     const files = store.where('paperFiles', (f) => f.paperId === paper.id).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
     const connected = isConnected();
     render(host, `
-      <section class="form-section files-section">
-        <h2>PDF <span class="muted small">${connected ? '드라이브 연결됨 · <button type="button" class="link small" data-action="disconnect">끊기</button>' : '드라이브 연결 안 됨'}</span></h2>
+      <section class="card">
+        <h2>PDF <span class="muted">${connected ? '드라이브 연결됨 · <button type="button" class="link small" data-action="disconnect">끊기</button>' : '드라이브 연결 안 됨'}</span></h2>
         ${files.length === 0 ? `<p class="muted small">아직 PDF가 없습니다. 올리면 드라이브의 <code>paperwork/pdf/</code>에 들어갑니다.</p>` : `
           <ul class="file-list">${files.map((f) => `
             <li>
