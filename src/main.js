@@ -14,6 +14,7 @@ import { setDriveAccount } from './data/drive.js';
 import { getFirebase, missingEnv, ownerUid } from './data/firebase.js';
 import { seedIfNeeded } from './data/seed/index.js';
 import * as store from './data/store.js';
+import { mountAssistant } from './features/assistant/assistant.js';
 import { delegate, esc, render } from './ui/dom.js';
 
 const app = document.getElementById('app');
@@ -82,6 +83,7 @@ function showShell(user) {
       <span class="who">${esc(user.email)} <button data-action="sign-out">로그아웃</button></span>
     </header>
     <main class="outlet"></main>
+    <div id="assistant-host"></div>
   `);
 
   const outlet = app.querySelector('main.outlet');
@@ -90,7 +92,11 @@ function showShell(user) {
     const active = activeMenuPath(path);
     for (const link of links) link.classList.toggle('active', link.dataset.path === active);
   });
+  stopAssistant?.();
+  stopAssistant = mountAssistant(app.querySelector('#assistant-host'));
 }
+
+let stopAssistant = null;
 
 /** 구독을 걸고 첫 자료가 올 때까지 기다린다. 규칙에 막히면 그 오류로 거부된다. */
 function waitForStore() {
@@ -147,6 +153,8 @@ function boot() {
     }
   });
   delegate(app, 'click', '[data-action="sign-out"]', async () => {
+    stopAssistant?.();
+    stopAssistant = null;
     store.stopStore();
     await signOut();
     location.hash = '';

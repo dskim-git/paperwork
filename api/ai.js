@@ -1,0 +1,137 @@
+/**
+ * Claude를 부르는 서버 함수. Vercel에서는 /api/ai, 로컬에서는 vite.config.js가 같은 함수를 5173에 붙인다.
+ * (docs/앱-청사진.md 11절)
+ *
+ * 왜 서버인가: ANTHROPIC_API_KEY는 Firebase 설정값과 달리 진짜 비밀이다. 브라우저 번들에 넣으면
+ * 누구나 꺼내 쓴다. 그래서 키는 이 함수가 도는 곳의 환경변수(Vercel 설정, 로컬 .env.local)에만 있다.
+ *
+ * 누가 부를 수 있나: Firebase 로그인 토큰(ID token)을 Authorization: Bearer로 받아 Google의 공개 키로
+ * 검증하고, UID가 VITE_OWNER_UID와 같을 때만 Claude를 부른다. firestore.rules와 같은 한 사람 규칙이다.
+ * 서비스 계정 키 없이 검증한다(jose + 공개 JWKS).
+ *
+ * 응답: Server-Sent Events. {type:'text', text} 조각이 오다가 {type:'done', usage}로 끝난다.
+ * 오류는 {type:'error', message}. 스트리밍이라야 긴 답에서 시간 초과가 안 난다.
+ */
+
+import Anthropic from '@anthropic-ai/sdk';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+
+import { KINDS } from './_lib/prompts.js';
+
+export const config = { maxDuration: 60 };
+
+const JWKS = createRemoteJWKSet(
+  new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'),
+);
+
+function json(status, data) {
+  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+}
+
+/** 토큰이 그 한 사람의 것인지. 아니면 이유를 담은 오류를 던진다. */
+async function requireOwner(request) {
+  const projectId = process.env.VITE_FIREBASE_PROJECT_ID;
+  const ownerUid = process.env.VITE_OWNER_UID;
+  if (!projectId || !ownerUid) throw Object.assign(new Error('서버에 VITE_FIREBASE_PROJECT_ID 또는 VITE_OWNER_UID가 없습니다.'), { status: 500 });
+
+  const header = request.headers.get('authorization') ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  if (!token) throw Object.assign(new Error('로그인 토큰이 없습니다.'), { status: 401 });
+
+  let payload;
+  try {
+    ({ payload } = await jwtVerify(token, JWKS, {
+      issuer: `https://securetoken.google.com/${projectId}`,
+      audience: projectId,
+    }));
+  } catch (error) {
+    throw Object.assign(new Error(`로그인 토큰을 확인하지 못했습니다: ${error.message}`), { status: 401 });
+  }
+  if (payload.sub !== ownerUid) throw Object.assign(new Error('이 앱은 한 사람만 씁니다.'), { status: 403 });
+  return payload;
+}
+
+export default async function handler(request) {
+  if (request.method !== 'POST') return json(405, { error: 'POST만 받습니다.' });
+
+  try {
+    await requireOwner(request);
+  } catch (error) {
+    return json(error.status ?? 401, { error: error.message });
+  }
+
+  if (!process.env.ANTHROPIC_API_KEY) return json(500, { error: '서버에 ANTHROPIC_API_KEY가 없습니다.' });
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json(400, { error: '본문이 JSON이 아닙니다.' });
+  }
+
+  const build = KINDS[body?.kind];
+  if (!build) return json(400, { error: `모르는 일입니다: ${body?.kind}` });
+
+  let params;
+  try {
+    params = build(body);
+  } catch (error) {
+    return json(400, { error: error.message });
+  }
+
+  const client = new Anthropic();
+  const encoder = new TextEncoder();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (event) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      try {
+        /*
+          안전 분류기가 거절하면(stop_reason: refusal) 같은 요청을 다른 모델로 서버가 다시 돌린다.
+          fallbacks: 'default'는 거절 종류에 따라 서버가 고른다. 모델 목록을 우리가 들고 있지 않아도 된다.
+        */
+        const run = client.beta.messages.stream({
+          ...params,
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default',
+        });
+        for await (const event of run) {
+          if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+            send({ type: 'text', text: event.delta.text });
+          }
+        }
+        const final = await run.finalMessage();
+        if (final.stop_reason === 'refusal') {
+          send({ type: 'error', message: `모델이 답을 거절했습니다${final.stop_details?.explanation ? `: ${final.stop_details.explanation}` : '.'}` });
+        }
+        send({
+          type: 'done',
+          stop_reason: final.stop_reason,
+          model: final.model,
+          usage: {
+            input: final.usage?.input_tokens ?? 0,
+            output: final.usage?.output_tokens ?? 0,
+            cache_read: final.usage?.cache_read_input_tokens ?? 0,
+            cache_write: final.usage?.cache_creation_input_tokens ?? 0,
+          },
+        });
+      } catch (error) {
+        const message = error instanceof Anthropic.AuthenticationError ? 'ANTHROPIC_API_KEY가 맞지 않습니다.'
+          : error instanceof Anthropic.RateLimitError ? '요청이 너무 잦습니다. 잠시 뒤 다시 해 주세요.'
+          : error instanceof Anthropic.APIError ? `Claude API 오류 ${error.status}: ${error.message}`
+          : error?.message ?? String(error);
+        send({ type: 'error', message });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      'x-accel-buffering': 'no',
+    },
+  });
+}
