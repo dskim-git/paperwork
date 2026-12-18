@@ -10,6 +10,7 @@ export const AI_FEATURES = [
   { key: 'summarize', label: '미리 읽기', hint: 'PDF 전체를 읽고 초안을 쓴다. 토큰이 많이 들어 중간 모델이 알맞다.' },
   { key: 'bibliography', label: '서지만 채우기', hint: '첫 3쪽에서 서지를 뽑는 단순 추출. 가장 싼 모델로 충분하다.' },
   { key: 'reference', label: '참고문헌 찾기', hint: '고른 인용 문장이 가리키는 논문을 웹에서 찾아 서지를 확인한다. 검색 한 번에 1센트가 더 든다.' },
+  { key: 'search', label: '논문 찾기', hint: '주제의 검색어로 웹을 뒤져 논문 후보를 모은다. 검색을 4~6번 해 한 번에 15~20센트.' },
 ];
 
 /** 웹 검색 한 번의 값(달러). 토큰 값과 별도로 청구된다. */
@@ -26,6 +27,7 @@ export const DEFAULT_MODELS = {
   summarize: 'claude-sonnet-5-5',
   bibliography: 'claude-haiku-5-5',
   reference: 'claude-sonnet-5-5',
+  search: 'claude-sonnet-5-5',
 };
 
 export function isAllowedModel(id) {

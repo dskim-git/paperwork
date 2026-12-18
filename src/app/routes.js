@@ -11,6 +11,7 @@ import { dashboardView } from '../features/dashboard/dashboard.js';
 import { paperEditorView } from '../features/papers/editor.js';
 import { papersListView } from '../features/papers/list.js';
 import { readerView } from '../features/reader/reader.js';
+import { searchView } from '../features/search/search.js';
 import { settingsView } from '../features/settings/settings.js';
 import { esc, render } from '../ui/dom.js';
 import { addRoute } from './router.js';
@@ -20,7 +21,7 @@ export const MENU = [
   { path: '/papers', label: '논문' },
   { path: '/claims', label: '주장과 근거' },
   { path: '/map', label: '연결 지도' },
-  { path: '/search', label: '검색 기록' },
+  { path: '/search', label: '논문 찾기' },
   { path: '/export', label: '내보내기' },
 ];
 
@@ -39,7 +40,7 @@ export function registerRoutes() {
   addRoute('/claims', placeholder('주장과 근거', '3단계'));
   addRoute('/map', placeholder('연결 지도', '4단계'));
   addRoute('/export', placeholder('내보내기', '5단계'));
-  addRoute('/search', placeholder('검색 기록', '6단계'));
+  addRoute('/search', searchView);
   addRoute('/settings', settingsView);
 }
 

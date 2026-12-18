@@ -389,6 +389,18 @@ main.outlet.fill { max-width: none; padding: 0; height: calc(100vh - var(--topba
 .ref-card .form-actions { margin-top: var(--space-3); }
 .ref-cost { margin-top: var(--space-2); }
 
+/* ── 논문 찾기 ───────────────────────────────────────────────────────────── */
+.cand-list { list-style: none; padding: 0; margin: var(--space-3) 0 0; display: grid; gap: var(--space-2); }
+.cand { padding: var(--space-3); background: #fafbfc; border: 1px solid var(--line-2); border-radius: var(--radius); }
+.cand-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1); }
+.cand-title { font-weight: 600; line-height: 1.45; margin-bottom: 2px; }
+.cand-summary { color: var(--ink-2); line-height: 1.55; margin-top: var(--space-1); }
+.cand-fit { margin-top: var(--space-1); line-height: 1.5; }
+.cand-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+.site-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.log-table input[type="number"] { width: 72px; min-height: 34px; padding: 4px 6px; text-align: right; }
+.log-table .log-query { max-width: 320px; word-break: break-word; }
+
 /* ── 설정 ────────────────────────────────────────────────────────────────── */
 .setting-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); align-items: center; padding: var(--space-3) 0; border-bottom: 1px solid var(--line-2); }
 .setting-row:last-of-type { border-bottom: 0; }

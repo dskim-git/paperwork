@@ -271,10 +271,86 @@ export function referenceRequest(body) {
   };
 }
 
+/**
+ * 논문 찾기. 주제의 국문·영문 검색어로 웹을 뒤져 후보를 모은다. (11절 1번)
+ * 국내 학술 사이트(RISS, KCI, DBpia)는 검색 엔진에 덜 잡힌다. 그래서 site: 힌트를 주고, 못 찾으면 못 찾았다고 하게 한다.
+ */
+const SEARCH_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['candidates', 'queriesUsed', 'note'],
+  properties: {
+    candidates: {
+      type: 'array',
+      description: '찾은 논문 후보. 많아야 8개. 주제에 가까운 순서로',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['title', 'authors', 'year', 'journal', 'doi', 'url', 'language', 'source', 'summary', 'fit', 'confidence'],
+        properties: {
+          title: { type: 'string' },
+          authors: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['family', 'given'], properties: { family: { type: 'string' }, given: { type: 'string' } } } },
+          year: { type: ['integer', 'null'] },
+          journal: { type: 'string', description: '학술지나 학위논문이면 "석사학위논문, 대학" 식으로. 모르면 빈 글자' },
+          doi: { type: 'string', description: '10.으로 시작하는 알맹이만. 검색 결과에서 확인한 것만. 없으면 빈 글자' },
+          url: { type: 'string', description: '검색 결과에 실제로 있던 주소. 서지나 초록이 있는 쪽' },
+          language: { type: 'string', enum: ['ko', 'en'] },
+          source: { type: 'string', description: '어디서 찾았는지(RISS, KCI, DBpia, Google Scholar, ERIC, 학술지 사이트, ...)' },
+          summary: { type: 'string', description: '검색 결과(초록, 요약)에서 읽은 내용 1~2문장. 못 읽었으면 빈 글자. 지어내지 않는다' },
+          fit: { type: 'string', description: '이 주제의 "확인할 것"에 어떻게 닿는지 한 문장' },
+          confidence: { type: 'string', enum: ['high', 'medium', 'low'], description: 'high: 서지와 내용을 확인함. medium: 서지는 확인했으나 내용은 제목으로 짐작. low: 존재는 보이나 서지가 불완전' },
+        },
+      },
+    },
+    queriesUsed: { type: 'array', items: { type: 'string' }, description: '실제로 넣은 검색어들' },
+    note: { type: 'string', description: '2~4문장. 어느 사이트에서 무엇이 잘 잡히고 안 잡혔는지, 더 넣어 볼 검색어, 빠진 유형(국내 학위논문 등)' },
+  },
+};
+
+const SEARCH_ROLE = `당신은 "paperwork" 앱의 문헌 검색 도우미다. 사용자는 수학 교사이며 석사 논문의 선행연구를 모은다. 주제 하나와 그 주제의 국문·영문 검색어를 받아 웹 검색으로 논문 후보를 모은다.
+
+순서:
+1. 영문 검색어로 1~2번, 국문 검색어로 1~2번 검색한다. 국내 논문은 "site:riss.kr", "site:kci.go.kr", "site:dbpia.co.kr"를 붙여 한 번 더 찾아본다. 합쳐서 많아야 6번.
+2. 결과에서 학술 논문(학술지, 학위논문, 학회 발표, 신뢰할 만한 보고서)만 고른다. 블로그, 뉴스, 상업 사이트 글은 뺀다.
+3. "이미 있는 논문" 목록과 제목이 같은 것은 뺀다.
+4. 정해진 모양(JSON)으로 답한다.
+
+지키는 것:
+- 검색 결과에 실제로 있던 논문만. 제목·저자·연도는 결과에 보이는 대로. 기억으로 메우지 않는다. 틀린 서지는 빈 서지보다 나쁘다.
+- 저자는 원문 순서대로. 영문은 family/given을 가르고, 한글 이름은 family에 전체를 넣고 given은 비운다.
+- 주제의 "확인할 것"에 닿는 논문을 앞에 둔다. 비슷해 보여도 다른 학교급·다른 교과면 fit에 그렇게 적는다.
+- 못 찾으면 후보를 비우고 note에 왜 안 잡히는지, 무엇으로 다시 찾을지 적는다.`;
+
+export function searchRequest(body) {
+  const ko = String(body.queryKo ?? '').trim();
+  const en = String(body.queryEn ?? '').trim();
+  if (!ko && !en) throw new Error('검색어를 적어 주세요.');
+  const t = body.topic ?? {};
+  const topic = [t.code && t.title && `${t.code} ${t.title}`, t.role && `맡는 일: ${t.role}`, t.question && `확인할 것: ${t.question}`].filter(Boolean).join('\n');
+  const existing = Array.isArray(body.existing) ? body.existing.slice(0, 150) : [];
+  const scope = body.scope === 'ko' ? '국내 논문만 찾는다(국문 검색어와 국내 사이트).' : body.scope === 'en' ? '국외 논문만 찾는다(영문 검색어).' : '국내와 국외를 모두 찾는다.';
+  return {
+    model: DEFAULT_MODELS.search,
+    max_tokens: 12000,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: SEARCH_SCHEMA } },
+    tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6 }],
+    system: [{ type: 'text', text: SEARCH_ROLE }],
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: `주제:\n${topic || '(주제 없음)'}\n\n국문 검색어: ${ko || '(없음)'}\n영문 검색어: ${en || '(없음)'}\n${body.extra ? `덧붙이는 조건: ${body.extra}\n` : ''}범위: ${scope}` },
+        { type: 'text', text: `이미 있는 논문(빼라):\n${existing.length ? existing.map((x) => `- ${x}`).join('\n') : '(없음)'}` },
+        { type: 'text', text: '웹 검색으로 후보를 모아 정해진 모양(JSON)으로 답하라.' },
+      ],
+    }],
+  };
+}
+
 /** kind → { build, json }. json이면 서버가 답 전체를 JSON으로 풀어 result로 보낸다. */
 export const KINDS = {
   chat: { build: chatRequest, json: false },
   summarize: { build: summarizeRequest, json: true },
   bibliography: { build: bibliographyRequest, json: true },
   reference: { build: referenceRequest, json: true },
+  search: { build: searchRequest, json: true },
 };

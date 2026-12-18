@@ -15,6 +15,7 @@ const TYPICAL = {
   summarize: { input: 30000, output: 4000, label: '번역본 한 편' },
   bibliography: { input: 7000, output: 400, label: '한 번' },
   reference: { input: 25000, output: 700, label: '한 번', searches: 1 },
+  search: { input: 60000, output: 2500, label: '한 번', searches: 5 },
 };
 
 function costOf(model, t) {
@@ -55,9 +56,9 @@ export function settingsView(_params, outlet) {
       </form>
 
       <div class="card">
-        <h2>모델 값 <span class="muted">1M 토큰당 달러. 한글은 영어보다 토큰을 두 배 가까이 씁니다. 참고문헌 찾기는 웹 검색 1회(1센트)를 더합니다.</span></h2>
+        <h2>모델 값 <span class="muted">1M 토큰당 달러. 한글은 영어보다 토큰을 두 배 가까이 씁니다. 참고문헌 찾기와 논문 찾기는 웹 검색(1회 1센트)을 더합니다.</span></h2>
         <table>
-          <thead><tr><th>모델</th><th class="num">입력</th><th class="num">출력</th><th>특징</th><th class="num">도우미 한 턴</th><th class="num">미리 읽기 한 편</th><th class="num">서지 한 번</th><th class="num">참고문헌 한 번</th></tr></thead>
+          <thead><tr><th>모델</th><th class="num">입력</th><th class="num">출력</th><th>특징</th><th class="num">도우미 한 턴</th><th class="num">미리 읽기 한 편</th><th class="num">서지 한 번</th><th class="num">참고문헌 한 번</th><th class="num">논문 찾기 한 번</th></tr></thead>
           <tbody>
             ${AI_MODELS.map((m) => `
               <tr>
@@ -68,6 +69,7 @@ export function settingsView(_params, outlet) {
                 <td class="num">${money(costOf(m, TYPICAL.summarize))}</td>
                 <td class="num">${money(costOf(m, TYPICAL.bibliography))}</td>
                 <td class="num">${money(costOf(m, TYPICAL.reference))}</td>
+                <td class="num">${money(costOf(m, TYPICAL.search))}</td>
               </tr>`).join('')}
           </tbody>
         </table>
