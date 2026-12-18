@@ -22,6 +22,8 @@ import {
   PDF_PAGE_KIND, PDF_SELECTION_KIND, describeLocatorPages, joinSelectedText, isSelectionLocator,
 } from '../../lib/pdf-locator.js';
 import { delegate, esc, render } from '../../ui/dom.js';
+import { createReferenceFinder } from './ai-reference.js';
+import { extractReferenceSection } from './pdf-text.js';
 import { createPdfViewer, MAX_SCALE, MIN_SCALE } from './pdf-viewer.js';
 import { readSelection } from './selection.js';
 
@@ -168,6 +170,7 @@ export function readerView(params, outlet) {
   const fileSelect = root.querySelector('#file-select');
   fileSelect?.addEventListener('change', () => { location.hash = `#/read/${paper.id}?file=${fileSelect.value}`; });
 
+  let pdfBytes = null; // 참고문헌 따라가기가 뒤쪽 쪽을 다시 읽을 때 쓴다
   async function openPdf({ interactive = false } = {}) {
     try {
       let cached = await getCachedFile(file.driveId);
@@ -188,6 +191,7 @@ export function readerView(params, outlet) {
       }
 
       if (disposed) return;
+      pdfBytes = bytes;
       status.textContent = 'PDF를 그리는 중…';
       await viewer.load(bytes.slice(0), { page: file.lastPage ?? 1, scale: file.lastScale ?? null });
       if (disposed) return;
@@ -206,6 +210,20 @@ export function readerView(params, outlet) {
       status.innerHTML = `<p class="tag bad">PDF를 열지 못했습니다: ${esc(error.message)}</p>`;
     }
   }
+
+  // ── 참고문헌 따라가기(AI) ─────────────────────────────────────────────────
+  let referencePromise = null; // 참고문헌 구간은 파일마다 한 번만 뽑는다
+  const refFinder = createReferenceFinder({
+    paper, file,
+    getReferenceText: () => {
+      if (!pdfBytes) return Promise.resolve(null);
+      referencePromise ??= extractReferenceSection(pdfBytes.slice(0))
+        .then((r) => ({ text: r.text, range: `${r.fromPage}~${r.toPage}쪽${r.found ? '' : '(제목 못 찾아 마지막 쪽들)'}` }))
+        .catch((error) => { referencePromise = null; throw error; }); // 실패는 기억하지 않는다. 다음에 다시 해 본다
+      return referencePromise;
+    },
+  });
+  cleanups.push(() => refFinder.dispose());
 
   // ── 메모 탭: 고른 문장 / 쪽 메모 ─────────────────────────────────────────
   let selection = null; // readSelection()의 결과
@@ -253,9 +271,12 @@ export function readerView(params, outlet) {
             <span id="note-flash" class="small tag ok" hidden></span>
           </div>
         </form>
+        <div id="ref-host" class="ref-host"></div>
       `);
+      refFinder.mount(panels.note.querySelector('#ref-host'), merged);
       return;
     }
+    refFinder.unmount();
 
     render(panels.note, `
       <form id="note-form" class="note-form">

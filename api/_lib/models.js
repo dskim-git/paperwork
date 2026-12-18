@@ -9,7 +9,11 @@ export const AI_FEATURES = [
   { key: 'chat', label: '도우미', hint: '뼈대와 논문 기록을 놓고 판단한다. 가장 좋은 모델이 값을 한다.' },
   { key: 'summarize', label: '미리 읽기', hint: 'PDF 전체를 읽고 초안을 쓴다. 토큰이 많이 들어 중간 모델이 알맞다.' },
   { key: 'bibliography', label: '서지만 채우기', hint: '첫 3쪽에서 서지를 뽑는 단순 추출. 가장 싼 모델로 충분하다.' },
+  { key: 'reference', label: '참고문헌 찾기', hint: '고른 인용 문장이 가리키는 논문을 웹에서 찾아 서지를 확인한다. 검색 한 번에 1센트가 더 든다.' },
 ];
+
+/** 웹 검색 한 번의 값(달러). 토큰 값과 별도로 청구된다. */
+export const WEB_SEARCH_COST = 0.01;
 
 export const AI_MODELS = [
   { id: 'claude-opus-5-5', label: 'Opus 5.5', input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, note: '가장 잘 판단한다' },
@@ -21,6 +25,7 @@ export const DEFAULT_MODELS = {
   chat: 'claude-opus-5-5',
   summarize: 'claude-sonnet-5-5',
   bibliography: 'claude-haiku-5-5',
+  reference: 'claude-sonnet-5-5',
 };
 
 export function isAllowedModel(id) {
@@ -31,5 +36,6 @@ export function isAllowedModel(id) {
 export function estimateCost(usage, modelId) {
   if (!usage) return 0;
   const m = AI_MODELS.find((x) => x.id === modelId) ?? AI_MODELS[0];
-  return ((usage.input ?? 0) * m.input + (usage.output ?? 0) * m.output + (usage.cache_read ?? 0) * m.cacheRead + (usage.cache_write ?? 0) * m.cacheWrite) / 1_000_000;
+  const tokens = ((usage.input ?? 0) * m.input + (usage.output ?? 0) * m.output + (usage.cache_read ?? 0) * m.cacheRead + (usage.cache_write ?? 0) * m.cacheWrite) / 1_000_000;
+  return tokens + (usage.searches ?? 0) * WEB_SEARCH_COST;
 }

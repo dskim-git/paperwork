@@ -95,25 +95,47 @@ export default async function handler(request) {
           안전 분류기가 거절하면(stop_reason: refusal) 같은 요청을 다른 모델로 서버가 다시 돌린다.
           fallbacks: 'default'는 거절 종류에 따라 서버가 고른다. 모델 목록을 우리가 들고 있지 않아도 된다.
         */
-        const run = client.beta.messages.stream(withFallback
-          ? { ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }
-          : params);
+        const request = (messages) => (withFallback
+          ? { ...params, messages, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }
+          : { ...params, messages });
         let collected = '';
         let sinceProgress = 0;
-        for await (const event of run) {
-          if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-            if (kind.json) {
-              // JSON은 조각으로 보여 줄 것이 없다. 살아 있다는 신호만 가끔 보낸다.
-              collected += event.delta.text;
-              sinceProgress += event.delta.text.length;
-              if (sinceProgress > 1500) { sinceProgress = 0; send({ type: 'progress', chars: collected.length }); }
-            } else {
-              send({ type: 'text', text: event.delta.text });
+        let messages = params.messages;
+        let final;
+        const usage = { input: 0, output: 0, cache_read: 0, cache_write: 0, searches: 0 };
+        /*
+          웹 검색 같은 서버 도구는 서버가 여러 번 돌다가 한도에 닿으면 pause_turn으로 멈춘다.
+          그때는 지금까지의 답을 assistant 차례로 붙여 같은 요청을 다시 보내면 이어서 돈다. 많아야 3번.
+        */
+        for (let round = 0; round < 4; round += 1) {
+          const run = client.beta.messages.stream(request(messages));
+          for await (const event of run) {
+            if (event.type === 'content_block_start' && event.content_block?.type === 'server_tool_use') {
+              send({ type: 'progress', note: '웹 검색 중…' });
+            }
+            if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+              if (kind.json) {
+                // JSON은 조각으로 보여 줄 것이 없다. 살아 있다는 신호만 가끔 보낸다.
+                collected += event.delta.text;
+                sinceProgress += event.delta.text.length;
+                if (sinceProgress > 1500) { sinceProgress = 0; send({ type: 'progress', chars: collected.length }); }
+              } else {
+                send({ type: 'text', text: event.delta.text });
+              }
             }
           }
+          final = await run.finalMessage();
+          usage.input += final.usage?.input_tokens ?? 0;
+          usage.output += final.usage?.output_tokens ?? 0;
+          usage.cache_read += final.usage?.cache_read_input_tokens ?? 0;
+          usage.cache_write += final.usage?.cache_creation_input_tokens ?? 0;
+          usage.searches += final.usage?.server_tool_use?.web_search_requests ?? 0;
+          if (final.stop_reason !== 'pause_turn') break;
+          messages = [...messages, { role: 'assistant', content: final.content }];
         }
-        const final = await run.finalMessage();
-        if (final.stop_reason === 'refusal') {
+        if (final.stop_reason === 'pause_turn') {
+          send({ type: 'error', message: '웹 검색이 너무 길어져 멈췄습니다. 다시 시도해 주세요.' });
+        } else if (final.stop_reason === 'refusal') {
           send({ type: 'error', message: `모델이 답을 거절했습니다${final.stop_details?.explanation ? `: ${final.stop_details.explanation}` : '.'}` });
         } else if (final.stop_reason === 'max_tokens') {
           send({ type: 'error', message: '답이 길이 한도에 닿아 끊겼습니다.' });
@@ -128,12 +150,7 @@ export default async function handler(request) {
           type: 'done',
           stop_reason: final.stop_reason,
           model: final.model,
-          usage: {
-            input: final.usage?.input_tokens ?? 0,
-            output: final.usage?.output_tokens ?? 0,
-            cache_read: final.usage?.cache_read_input_tokens ?? 0,
-            cache_write: final.usage?.cache_creation_input_tokens ?? 0,
-          },
+          usage,
         });
       } catch (error) {
         const message = error instanceof Anthropic.AuthenticationError ? 'ANTHROPIC_API_KEY가 맞지 않습니다.'

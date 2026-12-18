@@ -212,9 +212,69 @@ PDF 앞 ${body.usedPages ?? '?'}쪽(전체 ${body.pages ?? '?'}쪽)에서 뽑은
   };
 }
 
+/**
+ * 참고문헌 따라가기. 읽다가 고른 인용 문장이 가리키는 논문을 찾는다. (11절 3번)
+ * 웹 검색 도구를 쓴다. 참고문헌 목록(PDF 뒤쪽)을 같이 보내면 거기서 먼저 찾고, 검색은 확인에만 쓴다.
+ */
+const REFERENCE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['found', 'bibliography', 'sources', 'note'],
+  properties: {
+    found: { type: 'string', enum: ['yes', 'partial', 'no'], description: 'yes: 어느 논문인지 확인했고 서지를 믿을 수 있다. partial: 어느 논문인지는 알겠으나 서지 일부를 확인하지 못했다. no: 못 찾았다' },
+    bibliography: SUMMARY_SCHEMA.properties.bibliography,
+    sources: {
+      type: 'array',
+      description: '서지를 확인했거나 원문을 구할 수 있는 곳. 검색 결과에 실제로 있던 주소만. 많아야 4개',
+      items: {
+        type: 'object', additionalProperties: false, required: ['label', 'url'],
+        properties: { label: { type: 'string', description: '어디인지 짧게(학술지 사이트, DOI, RISS, KCI, ERIC, ResearchGate 등)' }, url: { type: 'string' } },
+      },
+    },
+    note: { type: 'string', description: '2~4문장. 어떤 근거로 이 논문이라고 봤는지, 확신이 낮은 칸, 고른 문장이 여러 논문을 가리키면 그 사실과 나머지, 원문을 어디서 어떻게 구할지(무료 공개 여부 포함)' },
+  },
+};
+
+const REFERENCE_ROLE = `당신은 "paperwork" 앱의 참고문헌 도우미다. 사용자는 논문 PDF를 읽다가 다른 논문을 인용한 문장을 드래그했다. 그 문장이 가리키는 논문이 무엇인지 찾아 서지를 확인하고, 원문을 어디서 구할 수 있는지 알려 준다.
+
+순서:
+1. 고른 문장과 앞뒤 문맥에서 인용 표시(저자, 연도, 번호 등)를 읽는다.
+2. "참고문헌 목록"이 같이 왔으면 거기서 그 항목을 찾는다. 목록의 서지가 1차 근거다.
+3. 웹 검색으로 서지를 확인하고(DOI, 학술지, 권·호·쪽), 원문을 구할 수 있는 곳을 찾는다. 검색은 많아야 3번. 목록에서 이미 서지가 분명하면 1번이면 된다.
+4. 정해진 모양(JSON)으로 답한다.
+
+지키는 것:
+- 확인한 것만 적는다. 검색 결과에 없는 DOI나 주소를 지어내지 않는다. 틀린 서지는 빈 서지보다 나쁘다.
+- 저자는 원문 순서대로. 영문은 family/given을 가르고, 한글 이름은 family에 전체를 넣고 given은 비운다.
+- 고른 문장이 여러 논문을 가리키면 문장의 주장에 가장 가까운 하나를 고르고, 나머지는 note에 적는다.
+- 국내 논문이면 RISS·KCI·DBpia에서, 국외 논문이면 DOI·학술지 사이트·ERIC·저자 공개본(ResearchGate, 기관 저장소)에서 찾는다.
+- 못 찾으면 found를 no로 하고, 무엇으로 검색해 보면 좋을지 note에 적는다.`;
+
+export function referenceRequest(body) {
+  const selected = String(body.selectedText ?? '').trim();
+  if (selected.length < 8) throw new Error('고른 문장이 너무 짧습니다.');
+  const c = body.citing ?? {};
+  const citing = [c.title && `제목: ${c.title}`, c.authors && `저자: ${c.authors}`, c.year && `연도: ${c.year}`, c.journal && `학술지: ${c.journal}`].filter(Boolean).join('\n');
+  const refs = String(body.referenceText ?? '').trim();
+  const content = [
+    { type: 'text', text: `읽고 있는 논문(인용하는 쪽):\n${citing || '(서지 없음)'}\n\n고른 문장(${body.page ?? '?'}쪽):\n${selected}\n\n앞 문맥: ${body.contextBefore ?? ''}\n뒤 문맥: ${body.contextAfter ?? ''}` },
+  ];
+  if (refs) content.push({ type: 'text', text: `이 논문의 참고문헌 목록(PDF ${body.referencePages ?? ''}에서 뽑음):\n${refs.slice(0, 40_000)}` });
+  content.push({ type: 'text', text: '고른 문장이 가리키는 논문을 찾아 정해진 모양(JSON)으로 답하라.' });
+  return {
+    model: DEFAULT_MODELS.reference,
+    max_tokens: 8000,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: REFERENCE_SCHEMA } },
+    tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 4 }],
+    system: [{ type: 'text', text: REFERENCE_ROLE }],
+    messages: [{ role: 'user', content }],
+  };
+}
+
 /** kind → { build, json }. json이면 서버가 답 전체를 JSON으로 풀어 result로 보낸다. */
 export const KINDS = {
   chat: { build: chatRequest, json: false },
   summarize: { build: summarizeRequest, json: true },
   bibliography: { build: bibliographyRequest, json: true },
+  reference: { build: referenceRequest, json: true },
 };

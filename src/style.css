@@ -378,6 +378,17 @@ main.outlet.fill { max-width: none; padding: 0; height: calc(100vh - var(--topba
 .note-translation { margin: var(--space-1) 0; color: var(--ink-2); }
 .note-content { margin: var(--space-1) 0; white-space: pre-wrap; }
 
+/* ── 참고문헌 따라가기(읽기 작업대) ──────────────────────────────────────── */
+.ref-host { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px dashed var(--line); }
+.ref-start { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ref-card { padding: var(--space-3); background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius); font-size: var(--text-s); }
+.ref-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.ref-head .link { margin-left: auto; }
+.ref-title { font-weight: 600; line-height: 1.45; margin-bottom: var(--space-1); }
+.ref-note { margin-top: var(--space-2); line-height: 1.55; color: var(--ink-2); white-space: pre-wrap; }
+.ref-card .form-actions { margin-top: var(--space-3); }
+.ref-cost { margin-top: var(--space-2); }
+
 /* ── 설정 ────────────────────────────────────────────────────────────────── */
 .setting-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); align-items: center; padding: var(--space-3) 0; border-bottom: 1px solid var(--line-2); }
 .setting-row:last-of-type { border-bottom: 0; }

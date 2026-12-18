@@ -5,7 +5,7 @@
  * 아래에 모델별 값과 "한 번에 대략 얼마"를 적어 두어 고를 때 비교할 수 있게 한다.
  */
 
-import { AI_FEATURES, AI_MODELS, DEFAULT_MODELS } from '../../../api/_lib/models.js';
+import { AI_FEATURES, AI_MODELS, DEFAULT_MODELS, WEB_SEARCH_COST } from '../../../api/_lib/models.js';
 import { currentModels, saveAiSettings } from '../../data/ai-settings.js';
 import { esc, render } from '../../ui/dom.js';
 
@@ -14,10 +14,11 @@ const TYPICAL = {
   chat: { input: 4000, output: 500, label: '한 턴' },
   summarize: { input: 30000, output: 4000, label: '번역본 한 편' },
   bibliography: { input: 7000, output: 400, label: '한 번' },
+  reference: { input: 25000, output: 700, label: '한 번', searches: 1 },
 };
 
 function costOf(model, t) {
-  return (t.input * model.input + t.output * model.output) / 1_000_000;
+  return (t.input * model.input + t.output * model.output) / 1_000_000 + (t.searches ?? 0) * WEB_SEARCH_COST;
 }
 
 function money(usd) {
@@ -54,9 +55,9 @@ export function settingsView(_params, outlet) {
       </form>
 
       <div class="card">
-        <h2>모델 값 <span class="muted">1M 토큰당 달러. 한글은 영어보다 토큰을 두 배 가까이 씁니다.</span></h2>
+        <h2>모델 값 <span class="muted">1M 토큰당 달러. 한글은 영어보다 토큰을 두 배 가까이 씁니다. 참고문헌 찾기는 웹 검색 1회(1센트)를 더합니다.</span></h2>
         <table>
-          <thead><tr><th>모델</th><th class="num">입력</th><th class="num">출력</th><th>특징</th><th class="num">도우미 한 턴</th><th class="num">미리 읽기 한 편</th><th class="num">서지 한 번</th></tr></thead>
+          <thead><tr><th>모델</th><th class="num">입력</th><th class="num">출력</th><th>특징</th><th class="num">도우미 한 턴</th><th class="num">미리 읽기 한 편</th><th class="num">서지 한 번</th><th class="num">참고문헌 한 번</th></tr></thead>
           <tbody>
             ${AI_MODELS.map((m) => `
               <tr>
@@ -66,6 +67,7 @@ export function settingsView(_params, outlet) {
                 <td class="num">${money(costOf(m, TYPICAL.chat))}</td>
                 <td class="num">${money(costOf(m, TYPICAL.summarize))}</td>
                 <td class="num">${money(costOf(m, TYPICAL.bibliography))}</td>
+                <td class="num">${money(costOf(m, TYPICAL.reference))}</td>
               </tr>`).join('')}
           </tbody>
         </table>
