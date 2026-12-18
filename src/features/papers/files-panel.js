@@ -48,9 +48,11 @@ export function filesPanel(host, paper) {
   const setBusy = (text) => { busy = text; draw(); };
 
   const addFile = async (meta) => {
-    await store.save('paperFiles', {
+    const saved = await store.save('paperFiles', {
       paperId: paper.id, driveId: meta.id, name: meta.name, size: meta.size, checksum: meta.checksum, mimeType: meta.mimeType,
     });
+    // AI 미리 읽기 카드가 듣고 서지를 채우러 간다. 서로 모듈을 모르게 문서 이벤트로 알린다.
+    document.dispatchEvent(new CustomEvent('paperwork:file-added', { detail: { paperId: paper.id, fileId: saved.id } }));
   };
 
   const stopClick = delegate(host, 'click', '[data-action]', async (_e, b) => {

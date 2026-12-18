@@ -28,6 +28,7 @@ export function createPdfViewer(scrollEl, { onPageChange, onScaleChange } = {}) 
   scrollEl.appendChild(pagesEl);
 
   let pdf = null;
+  let task = null; // pdfjs-dist 6: destroy()는 문서가 아니라 이 읽기 작업에 있다
   let scale = 1;
   let baseSizes = []; // 배율 1에서의 쪽 크기
   let pages = []; // { el, canvas, textEl, rendered, task, textLayer }
@@ -45,7 +46,8 @@ export function createPdfViewer(scrollEl, { onPageChange, onScaleChange } = {}) 
 
   async function load(data, { page = 1, scale: initialScale = null } = {}) {
     clear();
-    pdf = await pdfjs.getDocument({ data }).promise;
+    task = pdfjs.getDocument({ data });
+    pdf = await task.promise;
     if (destroyed) return;
 
     baseSizes = [];
@@ -267,7 +269,8 @@ export function createPdfViewer(scrollEl, { onPageChange, onScaleChange } = {}) 
     baseSizes = [];
     visible.clear();
     pagesEl.innerHTML = '';
-    pdf?.destroy();
+    task?.destroy();
+    task = null;
     pdf = null;
     currentPage = 1;
   }

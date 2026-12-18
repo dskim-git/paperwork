@@ -5,6 +5,9 @@
  * 들어갈 뿐이고, 저장 단추를 눌러야 Firestore에 간다. 제안 옆에 지금 값을 보여 주어 덮어쓸지 고르게 한다.
  *
  * 결과는 탭 세션에 논문별로 남겨 둔다(sessionStorage). 화면을 옮겼다 와도 다시 돌리지 않게.
+ *
+ * 서지만 채우기는 따로 있다. 첫 3쪽만 보내 빠르고 싸다(몇 센트). PDF를 올리거나 고른 직후,
+ * 제목이 비어 있거나 "(제목 확인 필요)"이면 저절로 돈다(files-panel.js가 보내는 paperwork:file-added).
  */
 
 import { AiError, estimateCost, streamAi } from '../../data/ai.js';
@@ -16,13 +19,22 @@ import * as store from '../../data/store.js';
 import { delegate, esc, render } from '../../ui/dom.js';
 import { extractPdfText } from '../reader/pdf-text.js';
 
-const KEY = (paperId) => `paperwork.preread.${paperId}`;
+const KEY = (paperId, which = 'preread') => `paperwork.${which}.${paperId}`;
 
-function loadSaved(paperId) {
-  try { return JSON.parse(sessionStorage.getItem(KEY(paperId))); } catch { return null; }
+function loadSaved(paperId, which) {
+  try { return JSON.parse(sessionStorage.getItem(KEY(paperId, which))); } catch { return null; }
 }
-function saveResult(paperId, value) {
-  try { if (value) sessionStorage.setItem(KEY(paperId), JSON.stringify(value)); else sessionStorage.removeItem(KEY(paperId)); } catch { /* 저장소가 막혀 있으면 메모리에만 */ }
+function saveResult(paperId, value, which) {
+  try { if (value) sessionStorage.setItem(KEY(paperId, which), JSON.stringify(value)); else sessionStorage.removeItem(KEY(paperId, which)); } catch { /* 저장소가 막혀 있으면 메모리에만 */ }
+}
+
+const BIBLIO_KEYS = ['title', 'authors', 'year', 'journal', 'volume', 'issue', 'pages', 'doi', 'language'];
+
+/** 서지 제안에서 칸 하나의 값. */
+function biblioValue(b, key) {
+  if (key === 'authors') return (b.authors ?? []).filter((a) => a.family);
+  if (key === 'year') return b.year || '';
+  return b[key] ?? '';
 }
 
 function skeleton() {
@@ -40,7 +52,12 @@ function skeleton() {
  * @param {{ getField: (key: string) => any, setField: (key: string, value: any) => void }} formApi  편집 폼과 잇는 손
  */
 export function aiPrereadPanel(host, paper, formApi) {
-  const state = { phase: 'idle', status: '', fileId: null, result: loadSaved(paper.id), error: '', needsConnect: false };
+  const state = {
+    phase: 'idle', status: '', fileId: null, error: '', needsConnect: false,
+    result: loadSaved(paper.id, 'preread'),
+    biblio: loadSaved(paper.id, 'biblio'),
+    biblioPhase: 'idle', biblioError: '',
+  };
   let controller = null;
   let timer = null;
   let startedAt = 0;
@@ -71,10 +88,19 @@ export function aiPrereadPanel(host, paper, formApi) {
       </div>`;
   };
 
+  const biblioRows = (b, attr) => BIBLIO_KEYS.map((key) => {
+    const value = biblioValue(b, key);
+    const label = { title: '제목', authors: '저자', year: '연도', journal: '학술지', volume: '권', issue: '호', pages: '쪽', doi: 'DOI', language: '원문 언어' }[key];
+    const display = key === 'authors' ? esc(value.map((a) => (a.given ? `${a.family}, ${a.given}` : a.family)).join(' · '))
+      : key === 'language' ? esc(value === 'ko' ? '한국어' : value === 'en' ? '영어' : value) : undefined;
+    return row(key, label, value, display).replace('data-apply=', `${attr}=`);
+  }).join('');
+
   const draw = () => {
     const list = files();
     const r = state.result?.data;
     const u = state.result?.usage;
+    const bb = state.biblio?.data;
 
     let body = '';
     if (list.length === 0) {
@@ -91,16 +117,17 @@ export function aiPrereadPanel(host, paper, formApi) {
         <div class="preread-start">
           ${list.length > 1 ? `<select id="preread-file" style="width:auto">${list.map((f) => `<option value="${esc(f.id)}" ${f.id === (state.fileId ?? list[0].id) ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select>` : ''}
           <button type="button" class="primary small" data-action="start">${r ? '다시 읽기' : 'PDF로 미리 읽기'}</button>
+          <button type="button" class="small" data-action="biblio" ${state.biblioPhase === 'busy' ? 'disabled' : ''}>${state.biblioPhase === 'busy' ? '서지를 읽는 중…' : '서지만 채우기'}</button>
           ${state.needsConnect ? `<button type="button" class="small" data-action="connect">드라이브 연결</button>` : ''}
           ${state.error ? `<span class="tag bad">${esc(state.error)}</span>` : ''}
-          ${!r && !state.error ? `<span class="muted small">PDF 글자를 Claude에 보냅니다. 한 편에 대략 10~30센트.</span>` : ''}
+          ${state.biblioError ? `<span class="tag bad">${esc(state.biblioError)}</span>` : ''}
+          ${!r && !state.error && !state.biblioError ? `<span class="muted small">미리 읽기는 PDF 전체(한 편에 10~30센트), 서지만은 첫 3쪽(몇 센트).</span>` : ''}
         </div>`;
     }
 
     let resultHtml = '';
     if (r) {
       const b = r.bibliography ?? {};
-      const authorsValue = (b.authors ?? []).filter((a) => a.family);
       const topicCodes = (r.topicSuggestions ?? []).map((t) => t.code);
       const anchorCodes = (r.anchorSuggestions ?? []).map((a) => a.code);
       const anchorTitle = (code) => store.byId('anchors', code)?.title ?? code;
@@ -129,17 +156,7 @@ export function aiPrereadPanel(host, paper, formApi) {
 
           <details class="plain" style="margin-top: var(--space-4)">
             <summary class="small muted">서지 제안 ${b.title ? `· ${esc(b.title.slice(0, 60))}` : '(PDF에서 확인된 것만)'}</summary>
-            <div class="preread-grid" style="margin-top: var(--space-2)">
-              ${row('title', '제목', b.title)}
-              ${row('authors', '저자', authorsValue, esc(authorsValue.map((a) => (a.given ? `${a.family}, ${a.given}` : a.family)).join(' · ')))}
-              ${row('year', '연도', b.year || '')}
-              ${row('journal', '학술지', b.journal)}
-              ${row('volume', '권', b.volume)}
-              ${row('issue', '호', b.issue)}
-              ${row('pages', '쪽', b.pages)}
-              ${row('doi', 'DOI', b.doi)}
-              ${row('language', '원문 언어', b.language, esc(b.language === 'ko' ? '한국어' : b.language === 'en' ? '영어' : b.language))}
-            </div>
+            <div class="preread-grid" style="margin-top: var(--space-2)">${biblioRows(b, 'data-apply')}</div>
           </details>
 
           <p class="small muted" style="margin: var(--space-3) 0 0">넣은 뒤에는 아래 <strong>저장</strong>을 눌러야 남습니다.${u ? ` · 이번 요청 입력 ${u.input + u.cache_read} · 출력 ${u.output} 토큰 · 약 $${estimateCost(u).toFixed(2)}` : ''}
@@ -147,10 +164,23 @@ export function aiPrereadPanel(host, paper, formApi) {
         </div>`;
     }
 
+    const biblioHtml = bb ? `
+      <div class="preread-result">
+        <div class="preread-head">
+          <h3>서지 제안 <span class="muted" style="font-weight:400">첫 ${state.biblio.usedPages ?? 3}쪽에서${bb.isTranslation ? ' · 번역본으로 보고 원문 서지를 적음' : ''}</span></h3>
+          <button type="button" class="small" data-action="biblio-fill-empty">빈 서지 칸 모두 넣기</button>
+        </div>
+        ${bb.cautions ? `<p class="small tag warn" style="white-space:normal;line-height:1.5;padding:6px 10px">${esc(bb.cautions)}</p>` : ''}
+        <div class="preread-grid">${biblioRows(bb.bibliography ?? {}, 'data-apply-biblio') || '<p class="muted small">확인된 서지가 없습니다.</p>'}</div>
+        <p class="small muted" style="margin: var(--space-3) 0 0">서지는 틀려도 그럴듯해 보이는 것이 가장 위험합니다. 넣은 뒤 원문과 한 번 맞춰 보고 저장하세요.${state.biblio.usage ? ` · 약 $${estimateCost(state.biblio.usage).toFixed(3)}` : ''}
+          <button type="button" class="link small muted" data-action="biblio-discard">지우기</button></p>
+      </div>` : '';
+
     render(host, `
       <section class="card preread">
         <h2>AI 미리 읽기 <span class="muted">읽기 전 안내와 기록 초안. 채우기만 하고 저장은 직접</span></h2>
         ${body}
+        ${biblioHtml}
         ${resultHtml}
       </section>`);
   };
@@ -214,10 +244,45 @@ export function aiPrereadPanel(host, paper, formApi) {
     }
   }
 
+  /** 서지 제안 b의 칸 하나를 폼에 넣는다. 미리 읽기 결과와 서지만 채우기가 같이 쓴다. */
+  const applyBiblio = (b, key) => {
+    if (!BIBLIO_KEYS.includes(key)) return;
+    formApi.setField(key, biblioValue(b, key));
+  };
+
+  async function runBiblio({ interactive = false, fileId = null } = {}) {
+    const list = files();
+    const select = host.querySelector('#preread-file');
+    const file = list.find((f) => f.id === (fileId ?? select?.value ?? state.fileId)) ?? list[list.length - 1];
+    if (!file || state.biblioPhase === 'busy') return;
+    state.biblioPhase = 'busy';
+    state.biblioError = '';
+    state.needsConnect = false;
+    draw();
+    try {
+      const { bytes } = await loadFileBytes(file, { interactive });
+      const extracted = await extractPdfText(bytes.slice(0), { maxPages: 3 });
+      const result = await streamAi(
+        { kind: 'bibliography', text: extracted.text, pages: extracted.pages, usedPages: extracted.usedPages, fileName: file.name },
+        () => {},
+      );
+      if (!result.data) throw new AiError('결과가 비어 있습니다.');
+      state.biblio = { data: result.data, usage: result.usage, at: Date.now(), fileId: file.id, usedPages: extracted.usedPages };
+      saveResult(paper.id, state.biblio, 'biblio');
+    } catch (error) {
+      if (error instanceof NeedsConnect) { state.needsConnect = true; state.biblioError = '이 PDF는 아직 이 기기에 없습니다. 드라이브 연결 뒤 다시 누르세요.'; }
+      else state.biblioError = error instanceof AiError ? error.message : `서지 읽기 실패: ${error?.message ?? error}`;
+    } finally {
+      state.biblioPhase = 'idle';
+      draw();
+    }
+  }
+
   const applyKey = (key) => {
     const r = state.result?.data;
     if (!r) return;
     const b = r.bibliography ?? {};
+    if (BIBLIO_KEYS.includes(key)) { applyBiblio(b, key); return; }
     const map = {
       topicCodes: () => formApi.setField('topicCodes', [...new Set([...(formApi.getField('topicCodes') ?? []), ...(r.topicSuggestions ?? []).map((t) => t.code)])]),
       anchorIds: () => formApi.setField('anchorIds', [...new Set([...(formApi.getField('anchorIds') ?? []), ...(r.anchorSuggestions ?? []).map((a) => a.code)])]),
@@ -227,15 +292,6 @@ export function aiPrereadPanel(host, paper, formApi) {
       keyFindings: () => formApi.setField('keyFindings', r.keyFindings),
       limitations: () => formApi.setField('limitations', r.limitations),
       keywords: () => formApi.setField('keywords', r.keywords),
-      title: () => formApi.setField('title', b.title),
-      authors: () => formApi.setField('authors', (b.authors ?? []).filter((a) => a.family)),
-      year: () => formApi.setField('year', b.year || ''),
-      journal: () => formApi.setField('journal', b.journal),
-      volume: () => formApi.setField('volume', b.volume),
-      issue: () => formApi.setField('issue', b.issue),
-      pages: () => formApi.setField('pages', b.pages),
-      doi: () => formApi.setField('doi', b.doi),
-      language: () => formApi.setField('language', b.language),
     };
     map[key]?.();
   };
@@ -246,6 +302,20 @@ export function aiPrereadPanel(host, paper, formApi) {
     delegate(host, 'click', '[data-action="cancel"]', () => controller?.abort()),
     delegate(host, 'click', '[data-action="discard"]', () => { state.result = null; saveResult(paper.id, null); draw(); }),
     delegate(host, 'click', '[data-apply]', (_e, b) => { applyKey(b.dataset.apply); draw(); }),
+    delegate(host, 'click', '[data-apply-biblio]', (_e, b) => { applyBiblio(state.biblio?.data?.bibliography ?? {}, b.dataset.applyBiblio); draw(); }),
+    delegate(host, 'click', '[data-action="biblio"]', () => runBiblio({ interactive: state.needsConnect })),
+    delegate(host, 'click', '[data-action="biblio-discard"]', () => { state.biblio = null; saveResult(paper.id, null, 'biblio'); draw(); }),
+    delegate(host, 'click', '[data-action="biblio-fill-empty"]', () => {
+      const b = state.biblio?.data?.bibliography ?? {};
+      for (const key of BIBLIO_KEYS) {
+        if (key === 'language') continue; // 언어는 기본값이 있어 "비었다"고 볼 수 없다. 손으로 고른다
+        const v = formApi.getField(key);
+        const empty = Array.isArray(v) ? v.length === 0 : !v;
+        const suggested = biblioValue(b, key);
+        if (empty && (Array.isArray(suggested) ? suggested.length : suggested)) applyBiblio(b, key);
+      }
+      draw();
+    }),
     delegate(host, 'click', '[data-action="fill-empty"]', () => {
       const r = state.result?.data;
       if (!r) return;
@@ -257,7 +327,15 @@ export function aiPrereadPanel(host, paper, formApi) {
     }),
   ];
 
+  // PDF를 올리거나 고른 직후: 제목이 없거나 "(제목 확인 필요)"면 서지를 저절로 읽는다.
+  const onFileAdded = (e) => {
+    if (e.detail?.paperId !== paper.id) return;
+    const title = String(formApi.getField('title') ?? '');
+    if (!title || title.startsWith('(제목')) runBiblio({ fileId: e.detail.fileId });
+  };
+  document.addEventListener('paperwork:file-added', onFileAdded);
+
   draw();
   const unsubscribe = store.subscribe(() => { if (state.phase === 'idle' || state.phase === 'done') draw(); });
-  return () => { controller?.abort(); stopTimer(); unsubscribe(); for (const s of stops) s(); };
+  return () => { controller?.abort(); stopTimer(); unsubscribe(); for (const s of stops) s(); document.removeEventListener('paperwork:file-added', onFileAdded); };
 }

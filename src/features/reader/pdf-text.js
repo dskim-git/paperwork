@@ -16,7 +16,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.m
  */
 export async function extractPdfText(bytes, { maxPages = 80, onPage } = {}) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const pdf = await pdfjs.getDocument({ data }).promise;
+  const task = pdfjs.getDocument({ data });
+  const pdf = await task.promise;
   try {
     const total = pdf.numPages;
     const usedPages = Math.min(total, maxPages);
@@ -37,6 +38,6 @@ export async function extractPdfText(bytes, { maxPages = 80, onPage } = {}) {
     }
     return { text: chunks.join('\n\n'), pages: total, usedPages, truncated: usedPages < total };
   } finally {
-    await pdf.destroy();
+    await task.destroy(); // pdfjs-dist 6: destroy는 문서가 아니라 읽기 작업에 있다
   }
 }

@@ -172,8 +172,49 @@ export function summarizeRequest(body) {
   };
 }
 
+/** 서지만. PDF 첫 몇 쪽으로 빠르고 싸게. 올리거나 고른 직후 저절로 돈다. */
+const BIBLIO_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['bibliography', 'isTranslation', 'cautions'],
+  properties: {
+    bibliography: SUMMARY_SCHEMA.properties.bibliography,
+    isTranslation: { type: 'boolean', description: '번역본이면 true. 그때 서지는 원문의 것을 적는다' },
+    cautions: { type: 'string', description: '확신이 낮은 칸과 까닭. 없으면 빈 글자' },
+  },
+};
+
+const BIBLIO_ROLE = `당신은 "paperwork" 앱의 서지 도우미다. 논문 PDF의 앞쪽 몇 쪽에서 뽑은 글자를 받아 서지(제목, 저자, 연도, 학술지, 권, 호, 쪽, DOI, 언어)를 찾는다.
+- 글자에서 확인되는 것만 적는다. 없으면 비운다. 그럴듯하게 메우지 않는다. 틀린 서지는 빈 서지보다 나쁘다.
+- 저자는 PDF에 적힌 순서대로. 영문은 family/given을 가르고, 한글 이름은 family에 전체를 넣고 given은 비운다.
+- 머리글·바닥글·DOI 줄·인용 안내(Cite as, To cite this article)가 있으면 그것이 가장 믿을 만하다.
+- 번역본이면 원문 제목과 저자를 찾아 적고 isTranslation을 true로 한다.
+- DOI는 10.으로 시작하는 알맹이만.`;
+
+export function bibliographyRequest(body) {
+  const text = String(body.text ?? '');
+  if (text.trim().length < 100) throw new Error('PDF 앞쪽에서 뽑은 글자가 너무 적습니다. 스캔본이면 서지를 읽을 수 없습니다.');
+  return {
+    model: MODEL,
+    max_tokens: 4000,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: BIBLIO_SCHEMA } },
+    system: [{ type: 'text', text: BIBLIO_ROLE }],
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: `파일 이름: ${body.fileName ?? '(모름)'}
+
+PDF 앞 ${body.usedPages ?? '?'}쪽(전체 ${body.pages ?? '?'}쪽)에서 뽑은 글자:` },
+        { type: 'text', text: text.slice(0, 60_000) },
+        { type: 'text', text: '정해진 모양(JSON)에 맞춰 서지를 답하라.' },
+      ],
+    }],
+  };
+}
+
 /** kind → { build, json }. json이면 서버가 답 전체를 JSON으로 풀어 result로 보낸다. */
 export const KINDS = {
   chat: { build: chatRequest, json: false },
   summarize: { build: summarizeRequest, json: true },
+  bibliography: { build: bibliographyRequest, json: true },
 };
