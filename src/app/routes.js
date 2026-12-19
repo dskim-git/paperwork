@@ -9,6 +9,7 @@
 
 import { claimsView } from '../features/claims/claims.js';
 import { dashboardView } from '../features/dashboard/dashboard.js';
+import { mapView } from '../features/map/map.js';
 import { paperEditorView } from '../features/papers/editor.js';
 import { papersListView } from '../features/papers/list.js';
 import { readerView } from '../features/reader/reader.js';
@@ -39,7 +40,7 @@ export function registerRoutes() {
   addRoute('/papers/:id', paperEditorView);
   addRoute('/read/:id', readerView);
   addRoute('/claims', claimsView);
-  addRoute('/map', placeholder('연결 지도', '4단계'));
+  addRoute('/map', mapView);
   addRoute('/export', placeholder('내보내기', '5단계'));
   addRoute('/search', searchView);
   addRoute('/settings', settingsView);

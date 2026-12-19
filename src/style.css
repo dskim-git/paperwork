@@ -565,6 +565,36 @@ main.outlet.fill { max-width: none; padding: 0; height: calc(100vh - var(--topba
 .chain-link:hover { color: var(--link); }
 .chain-list .qmark { width: 18px; height: 18px; font-size: var(--text-xs); }
 
+/* ── 연결 지도 ───────────────────────────────────────────────────────────── */
+.guide-card { background: #fbfcfe; border-color: #d9e2f5; }
+.guide-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.guide-card p { line-height: 1.75; }
+.gap-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
+.gap-list li { padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--warn-bg); line-height: 1.65; font-size: var(--text-s); }
+.gap-list .tag { margin-right: var(--space-1); }
+.map-card { padding: 0; }
+.map-card h2 { padding: var(--space-4) var(--space-5) 0; }
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.map-table { min-width: 760px; }
+.map-table th:first-child, .map-table td:first-child { padding-left: var(--space-5); }
+.map-table th:last-child, .map-table td:last-child { padding-right: var(--space-5); }
+.map-table td { line-height: 1.5; }
+.map-name { min-width: 180px; max-width: 280px; }
+.map-name .small { margin-top: 2px; line-height: 1.5; }
+.map-sub { margin-top: var(--space-1); }
+.topic-chips { display: flex; flex-direction: column; gap: 4px; }
+.topic-chip { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--text-s); }
+.cell-count { min-height: 26px; padding: 0 8px; border-radius: 999px; font-size: var(--text-s); border: 1px solid var(--line); background: var(--bg); color: var(--ink); white-space: nowrap; }
+.cell-count:hover, .cell-count.active { border-color: var(--link); color: var(--link); background: #eef3fd; }
+.map-zero { color: #c0c4cb; font-variant-numeric: tabular-nums; }
+tr.row-gap td { background: #fffdf7; }
+tr.row-gap td.map-name { box-shadow: inset 3px 0 0 var(--warn); }
+tr.row-child td.map-name { padding-left: calc(var(--space-5) + var(--space-4)); }
+tr.row-parent td { background: #fafbfc; }
+tr.map-detail td { background: #f3f6fd; padding: var(--space-3) var(--space-5); }
+.map-detail-head { display: flex; align-items: baseline; gap: var(--space-2); margin-bottom: var(--space-2); }
+.map-paper-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); font-size: var(--text-s); line-height: 1.5; }
+
 /* 읽기 작업대 기록 탭: 기록이 받치는 주장 */
 .note-claims { display: flex; flex-wrap: wrap; gap: 4px; margin: var(--space-1) 0; }
 .note-claims { align-items: baseline; }
