@@ -633,9 +633,13 @@ main.outlet.fill { max-width: none; padding: 0; height: calc(100vh - var(--topba
 .import-plan table { margin-bottom: var(--space-2); }
 
 /* DOI로 서지 채우기 (논문 화면) */
-.doi-fill { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: 2px; }
-.doi-fill button[data-doi-fill] { min-height: 32px; }
-.doi-message { line-height: 1.5; }
+.doi-fill { display: flex; align-items: flex-start; gap: var(--space-2); flex-wrap: wrap; margin-top: 2px; }
+.doi-fill button[data-doi-fill] { min-height: 32px; flex: 0 0 auto; }
+.doi-message { flex: 1 1 240px; min-width: 0; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+.doi-message.ok { color: var(--ok); }
+.doi-message.bad { color: var(--bad); }
+.doi-message .doi-kept { display: block; margin-top: var(--space-1); color: var(--ink-2); }
+.doi-message .doi-kept button { margin-top: var(--space-1); }
 
 /* 읽기 작업대 기록 탭: 기록이 받치는 주장 */
 .note-claims { display: flex; flex-wrap: wrap; gap: 4px; margin: var(--space-1) 0; }

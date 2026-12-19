@@ -31,18 +31,21 @@ export function bindDoiFill(form, { getField, setField }) {
     const current = Object.fromEntries(['title', 'authors', 'year', 'journal', 'volume', 'issue', 'pages', 'doi', 'url', 'language', 'origin', 'isPreprint', 'abstract'].map((k) => [k, getField(k)]));
     const { values, filled, kept } = mergeFetched(current, fetched, { overwrite });
     for (const [key, value] of Object.entries(values)) setField(key, value);
-    if (!filled.length && !kept.length) { say(`${esc(fetched.source)}의 서지와 이미 같습니다.`, 'tag ok'); return; }
+    if (!filled.length && !kept.length) { say(`${esc(fetched.source)}의 서지와 이미 같습니다.`, 'ok'); return; }
+    const overwriteButton = kept.length
+      ? `<span class="doi-kept">이미 적힌 <b>${esc(labelKeys(kept))}</b>은(는) 두었습니다. <button type="button" class="small" data-doi-overwrite>${esc(fetched.source)} 것으로 모두 바꾸기</button></span>`
+      : '';
     say(
       `${esc(fetched.source)}에서 ${filled.length ? `${esc(labelKeys(filled))}을(를) 채웠습니다.` : '채울 빈 칸이 없습니다.'}`
-      + (kept.length ? ` 이미 적힌 ${esc(labelKeys(kept))}은(는) 두었습니다. <button type="button" class="link small" data-doi-overwrite>모두 바꾸기</button>` : '')
-      + ' <span class="muted">저장을 눌러야 남습니다.</span>',
-      'tag ok',
+      + ' <span class="muted">저장을 눌러야 남습니다.</span>'
+      + overwriteButton,
+      'ok',
     );
   };
 
   const run = async () => {
     const raw = doiInput.value;
-    if (!normalizeDoi(raw)) { say('DOI는 10.으로 시작해야 합니다. 예: 10.1007/s11858-024-01629-0', 'tag bad'); return; }
+    if (!normalizeDoi(raw)) { say('DOI는 10.으로 시작해야 합니다. 예: 10.1007/s11858-024-01629-0', 'bad'); return; }
     controller?.abort();
     controller = new AbortController();
     button.disabled = true;
@@ -52,7 +55,7 @@ export function bindDoiFill(form, { getField, setField }) {
       apply(last, false);
     } catch (error) {
       if (error?.name === 'AbortError') return;
-      say(esc(error.message ?? String(error)), 'tag bad');
+      say(esc(error.message ?? String(error)), 'bad');
     } finally {
       button.disabled = false;
     }
