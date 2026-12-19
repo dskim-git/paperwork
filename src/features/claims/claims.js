@@ -53,7 +53,7 @@ export function claimsView(_params, outlet) {
   let armTimer = null;
   let stopPickers = null;
   let mobileView = selectedId ? 'detail' : 'list'; // 좁은 화면에서 어느 칸을 보이나
-  const collapsed = new Set(); // 목록에서 접은 절
+  const expanded = new Set(); // 목록에서 편 절. 기본은 모두 접힘(2026-12-19 사용자 요청). 거르는 중이거나 고른 문장이 든 절은 펴진다
 
   outlet.classList.add('fill');
 
@@ -186,7 +186,7 @@ export function claimsView(_params, outlet) {
     const groups = sections.map((section) => {
       const mine = visible.filter((c) => c.section === section.code);
       if (filtering && mine.length === 0 && editingId !== `new:${section.code}`) return '';
-      const isCollapsed = collapsed.has(section.code) && editingId !== `new:${section.code}`;
+      const isCollapsed = !expanded.has(section.code) && !filtering && editingId !== `new:${section.code}` && !mine.some((c) => c.id === selectedId);
       return `
         <section class="list-group" data-section="${esc(section.code)}">
           <button type="button" class="list-head" data-collapse="${esc(section.code)}" title="${esc(section.note ?? '')}">
@@ -483,7 +483,7 @@ export function claimsView(_params, outlet) {
   cleanups.push(delegate(outlet, 'change', '#claims-topic', (_e, select) => { filter.topic = select.value; draw(); }));
   cleanups.push(delegate(outlet, 'click', '[data-collapse]', (_e, b) => {
     const code = b.dataset.collapse;
-    if (collapsed.has(code)) collapsed.delete(code); else collapsed.add(code);
+    if (expanded.has(code)) expanded.delete(code); else expanded.add(code);
     draw();
   }));
 
