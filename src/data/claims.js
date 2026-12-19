@@ -157,3 +157,26 @@ export function claimIdsAfterRemoval(note, removedEvidence, remainingEvidence) {
   if (stillLinked) return note.claimIds ?? [];
   return (note.claimIds ?? []).filter((id) => id !== removedEvidence.claimId);
 }
+
+/**
+ * 문장이 지금 어느 단계인가. 순서가 곧 일의 순서다.
+ * stageOf(flags, stats): flags는 claimFlags(), stats는 { total, fulltext }(주제에 모은 논문 수와 전문 읽은 수).
+ */
+export const STAGES = [
+  { key: 'find', label: '논문 찾기', hint: '이 주제에 모은 논문이 아직 없다' },
+  { key: 'read', label: '읽기', hint: '논문은 있지만 전문을 읽은 것이 없다' },
+  { key: 'link', label: '근거 잇기', hint: '읽은 논문을 아직 문장에 잇지 않았다' },
+  { key: 'write', label: '문장 쓰기', hint: '근거는 있지만 아직 질문인 채다' },
+  { key: 'done', label: '다 됨', hint: '주장이고, 전문을 읽은 근거가 있다' },
+];
+
+export function stageOf(flags, stats) {
+  if (flags.unsupported) {
+    if (stats.total === 0) return 'find';
+    if (stats.fulltext === 0) return 'read';
+    return 'link';
+  }
+  if (flags.isQuestion) return 'write';
+  if (!flags.citable) return 'read';
+  return 'done';
+}

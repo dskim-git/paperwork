@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  claimFlags, claimIdsAfterRemoval, moveClaim, nextPosition, sectionLabel, sortClaims, splitEvidence,
+  STAGES, claimFlags, claimIdsAfterRemoval, moveClaim, nextPosition, sectionLabel, sortClaims, splitEvidence, stageOf,
   validateClaim, validateEvidence,
 } from '../src/data/claims.js';
 
@@ -113,4 +113,18 @@ test('근거를 지운 뒤 기록의 claimIds: 다른 근거로 같은 주장에
   assert.deepEqual(claimIdsAfterRemoval(note, removed, [{ id: 'e3', noteId: 'n1', claimId: 'c1' }]), ['c1', 'c2']);
   // 논문 전체에 이은 근거(noteId 없음)는 기록을 건드리지 않는다.
   assert.deepEqual(claimIdsAfterRemoval(note, { id: 'e9', noteId: null, claimId: 'c1' }, []), ['c1', 'c2']);
+});
+
+test('단계: 논문 찾기 → 읽기 → 근거 잇기 → 문장 쓰기 → 다 됨', () => {
+  const papers = new Map([['p-full', { status: 'fulltext' }], ['p-abs', { status: 'abstract' }]]);
+  const q = { kind: 'question' };
+  const c = { kind: 'claim' };
+  assert.equal(stageOf(claimFlags(q, [], papers), { total: 0, fulltext: 0 }), 'find');
+  assert.equal(stageOf(claimFlags(q, [], papers), { total: 3, fulltext: 0 }), 'read');
+  assert.equal(stageOf(claimFlags(q, [], papers), { total: 3, fulltext: 1 }), 'link');
+  assert.equal(stageOf(claimFlags(q, [{ stance: 'supports', paperId: 'p-full' }], papers), { total: 3, fulltext: 1 }), 'write');
+  // 주장이지만 받침이 초록만 읽은 논문이면 아직 읽기
+  assert.equal(stageOf(claimFlags(c, [{ stance: 'supports', paperId: 'p-abs' }], papers), { total: 3, fulltext: 0 }), 'read');
+  assert.equal(stageOf(claimFlags(c, [{ stance: 'supports', paperId: 'p-full' }], papers), { total: 3, fulltext: 1 }), 'done');
+  assert.deepEqual(STAGES.map((s) => s.key), ['find', 'read', 'link', 'write', 'done']);
 });
