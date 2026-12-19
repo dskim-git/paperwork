@@ -30,6 +30,7 @@ import * as store from '../../data/store.js';
 import { delegate, esc, render } from '../../ui/dom.js';
 import { bindPickers, pickerHtml, revealField } from '../../ui/picker.js';
 import { aiPrereadPanel } from './ai-preread.js';
+import { bindDoiFill, doiFillHtml } from './doi-fill.js';
 import { filesPanel } from './files-panel.js';
 
 /** 체크리스트의 항목이 가리키는 칸. */
@@ -130,7 +131,7 @@ export function paperEditorView(params, outlet) {
               <div class="field"><label for="f-pages">쪽</label><input id="f-pages" name="pages" value="${esc(paper.pages)}" placeholder="1531-1551" /></div>
             </div>
             <div class="grid-2">
-              <div class="field"><label for="f-doi">DOI</label><input id="f-doi" name="doi" value="${esc(paper.doi ?? '')}" placeholder="10.1007/…" /></div>
+              <div class="field"><label for="f-doi">DOI <span class="muted">적으면 서지를 저절로 가져옵니다</span></label><input id="f-doi" name="doi" value="${esc(paper.doi ?? '')}" placeholder="10.1007/…" />${doiFillHtml()}</div>
               <div class="field"><label for="f-url">주소 <span class="muted">DOI가 없을 때</span></label><input id="f-url" name="url" value="${esc(paper.url)}" /></div>
             </div>
             <details class="plain">
@@ -314,7 +315,8 @@ export function paperEditorView(params, outlet) {
     } else {
       el = form.elements[key];
       if (!el) return;
-      el.value = key === 'authors' ? formatAuthorsInput(value ?? []) : (value ?? '');
+      if (el.type === 'checkbox') el.checked = Boolean(value); // isPreprint
+      else el.value = key === 'authors' ? formatAuthorsInput(value ?? []) : (value ?? '');
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }
     revealField(el);
@@ -324,5 +326,6 @@ export function paperEditorView(params, outlet) {
   const stopFiles = filesHost ? filesPanel(filesHost, paper) : null;
   const aiHost = outlet.querySelector('#ai-host');
   const stopAi = aiHost ? aiPrereadPanel(aiHost, paper, { getField, setField }) : null;
-  return () => { stopFiles?.(); stopAi?.(); stopPickers(); stopJump(); };
+  const stopDoi = bindDoiFill(form, { getField, setField }); // DOI로 서지 채우기(Crossref·DataCite). 새 논문에서도 된다
+  return () => { stopFiles?.(); stopAi?.(); stopDoi(); stopPickers(); stopJump(); };
 }
