@@ -25,6 +25,20 @@ const SUGGESTIONS_GENERAL = [
   'A-2 "AI 활용의 시점과 순서"에서 확인할 질문을 풀어서 설명해 줘.',
   '선행연구 요약표에 넣을 항목을 어떻게 잡으면 좋을까?',
 ];
+const SUGGESTIONS_CLAIMS = [
+  '"주장"과 "근거"가 논문에서 무엇을 뜻하는지, 처음 논문을 쓰는 사람에게 설명하듯 예를 들어 알려 줘.',
+  '주장과 근거 화면에서 무엇부터 시작하면 좋을까? 지금 뼈대를 보고 순서를 제안해 줘.',
+  '"확인할 질문"을 논문에 들어갈 주장 문장으로 바꾸는 요령을 예와 함께 알려 줘.',
+];
+
+/**
+ * 다른 화면이 도우미를 열고 물을 말을 미리 적어 둔다. 보내지는 않는다.
+ * 토큰이 드는 일이라 보내기는 사용자가 누른다. 고쳐 쓸 수도 있다.
+ */
+let openWithText = null;
+export function askAssistant(text) {
+  openWithText?.(text);
+}
 
 /** 아주 작은 마크다운: **굵게**, "- " 목록, 줄바꿈. 그 밖은 글자 그대로. */
 export function renderLite(text) {
@@ -104,7 +118,7 @@ export function mountAssistant(host) {
 
   const drawMessages = () => {
     if (state.messages.length === 0) {
-      const list = currentPaperId() ? SUGGESTIONS_PAPER : SUGGESTIONS_GENERAL;
+      const list = currentPaperId() ? SUGGESTIONS_PAPER : location.hash.startsWith('#/claims') ? SUGGESTIONS_CLAIMS : SUGGESTIONS_GENERAL;
       render(messagesEl, `
         <div class="assistant-empty">
           <p class="muted small">무엇이든 물어보세요. 도우미는 뼈대(주제 번호, 축)와 지금 보는 논문의 기록을 알고 답합니다.</p>
@@ -213,6 +227,15 @@ export function mountAssistant(host) {
     }),
   ];
 
+  openWithText = (text) => {
+    open(true);
+    textarea.value = text;
+    autosize();
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    textarea.scrollTop = textarea.scrollHeight;
+  };
+
   const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === '/') { e.preventDefault(); open(!state.open); } };
   document.addEventListener('keydown', onKey);
   const onHash = () => { if (state.open) { drawContext(); if (state.messages.length === 0) drawMessages(); } };
@@ -220,6 +243,7 @@ export function mountAssistant(host) {
 
   return () => {
     controller?.abort();
+    openWithText = null;
     for (const s of stops) s();
     document.removeEventListener('keydown', onKey);
     window.removeEventListener('hashchange', onHash);

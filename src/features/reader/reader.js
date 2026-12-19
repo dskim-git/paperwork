@@ -400,7 +400,7 @@ export function readerView(params, outlet) {
     const claimChips = (n) => {
       const claims = (n.claimIds ?? []).map((id) => store.byId('claims', id)).filter(Boolean);
       if (!claims.length) return '';
-      return `<div class="note-claims">${claims.map((c) => `<a class="chip" href="#/claims" title="${esc(c.text)}">${c.kind === 'question' ? '? ' : ''}${esc(c.text.length > 40 ? `${c.text.slice(0, 39)}…` : c.text)}</a>`).join('')}</div>`;
+      return `<div class="note-claims"><span class="muted small">이 기록이 받치는 ${claims.some((c) => c.kind === 'question') ? '질문·주장' : '주장'}:</span> ${claims.map((c) => `<a class="chip" href="#/claims" title="주장과 근거 화면으로">${c.kind === 'question' ? '? ' : ''}${esc(c.text)}</a>`).join('')}</div>`;
     };
     render(panels.notes, `<ul class="note-list">${notes.map((n) => `
       <li class="note-item" data-id="${esc(n.id)}">

@@ -24,7 +24,17 @@ export function shortCite(paper) {
   return `${inTextAuthors(paper)}${paper.year ? ` (${paper.year})` : ''}`;
 }
 
-/** 기록 한 줄: 원문이 있으면 원문, 없으면 메모. 길면 자른다. */
+/** 기록을 줄이지 않고 다 보인다. 원문, 옮긴 글, 내 메모를 각각 다른 모양으로. 지도의 근거 칸이 쓴다. */
+export function noteFullHtml(note) {
+  if (!note) return '';
+  return [
+    note.originalText ? `<blockquote class="ev-quote">${esc(note.originalText)}</blockquote>` : '',
+    note.translation ? `<p class="ev-translation"><span class="muted small">옮긴 글</span> ${esc(note.translation)}</p>` : '',
+    note.content ? `<p class="ev-memo"><span class="muted small">내 메모</span> ${esc(note.content)}</p>` : '',
+  ].join('');
+}
+
+/** 기록 한 줄: 원문이 있으면 원문, 없으면 메모. 길면 자른다. 고르기 목록(option)처럼 한 줄만 들어가는 곳에 쓴다. */
 export function noteLine(note, max = 140) {
   if (!note) return '';
   const text = (note.originalText || note.translation || note.content || '').replace(/\s+/g, ' ').trim();
@@ -77,20 +87,20 @@ export function evidenceFormHtml({ draft, fixed = {}, formId = 'evidence-form' }
 
   const claimField = fixed.claim
     ? ''
-    : `<div class="field"><label>주장</label>
+    : `<div class="field"><label>어느 주장(또는 확인할 질문)을 받치는 기록인가 <span class="muted">물음표(?)가 붙은 것은 아직 질문이다</span></label>
         <select name="claimId" required>
           <option value="">주장을 고르세요</option>
           ${claimOptions(claims, sections, draft.claimId)}
         </select></div>`;
 
   const paperField = fixed.paper
-    ? `<div class="field"><span class="label">논문</span><div class="small">${esc(shortCite(paper))}${note ? ` · <span class="muted">${esc(describeLocatorPages(note.locator ?? {}))} ${esc(noteLine(note, 60))}</span>` : ''}</div></div>`
-    : `<div class="field"><label>논문</label>
+    ? `<div class="field"><span class="label">이 기록을 근거로 잇습니다</span><div class="small">${esc(shortCite(paper))}${note ? ` · <span class="muted">${esc(describeLocatorPages(note.locator ?? {}))} ${esc(noteLine(note, 120))}</span>` : ''}</div></div>`
+    : `<div class="field"><label>어느 논문인가 <span class="muted">목록에 없으면 먼저 "논문" 메뉴에서 넣는다</span></label>
         <select name="paperId" required data-evidence-paper>
           <option value="">논문을 고르세요</option>
           ${paperOptions(papers, draft.paperId)}
         </select></div>
-       <div class="field"><label>기록 <span class="muted">그 논문의 어느 대목인가. 없으면 논문 전체</span></label>
+       <div class="field"><label>그 논문의 어느 대목인가 <span class="muted">읽기 작업대에서 남긴 기록 가운데 고른다. 고르지 않으면 논문 전체를 근거로 삼는다</span></label>
         <select name="noteId" data-evidence-note ${draft.paperId ? '' : 'disabled'}>
           <option value="">논문 전체</option>
           ${noteOptions(notesOfPaper, draft.noteId)}
@@ -98,18 +108,23 @@ export function evidenceFormHtml({ draft, fixed = {}, formId = 'evidence-form' }
 
   return `
     <form id="${esc(formId)}" class="evidence-form note-form" autocomplete="off">
+      <p class="form-intro small">근거는 "어느 논문의 어느 대목이 이 문장을 뒷받침하는가"를 적어 두는 것입니다. 논문 전체를 이어도 되고, 읽기 작업대에서 남긴 기록(인용 문장)을 이으면 나중에 쪽 번호까지 바로 찾을 수 있습니다.</p>
       ${claimField}
       ${paperField}
       <div class="field">
-        <span class="label">이 논문은 주장을</span>
-        <div class="segmented" role="radiogroup">
-          ${STANCES.map((s) => `<label class="seg"><input type="radio" name="stance" value="${s.value}" ${s.value === stance ? 'checked' : ''} /><span>${s.label}</span></label>`).join('')}
+        <span class="label">이 논문의 결과는 주장과 어떤 관계인가</span>
+        <div class="stance-list" role="radiogroup">
+          ${STANCES.map((s) => `
+            <label class="stance-item ${s.side}">
+              <input type="radio" name="stance" value="${s.value}" ${s.value === stance ? 'checked' : ''} />
+              <span><strong>${s.label}</strong> <span class="muted">${esc(s.description)}</span></span>
+            </label>`).join('')}
         </div>
       </div>
-      <div class="field"><label>한 줄 <span class="muted">(선택) "대학생 대상이라 그대로 옮길 수 없다"</span></label>
-        <input name="note" value="${esc(draft.note ?? '')}" placeholder="조건이나 주의할 점" /></div>
+      <div class="field"><label>이 근거에 대해 적어 둘 한 줄 <span class="muted">(선택) 나중에 논문에 쓸 때 조심할 점</span></label>
+        <input name="note" value="${esc(draft.note ?? '')}" placeholder="예: 대학생을 대상으로 한 연구라 고등학생에게 그대로 옮기기는 어렵다" /></div>
       <div class="form-actions compact">
-        <button type="submit" class="primary">근거 넣기 <span class="muted small">Ctrl+Enter</span></button>
+        <button type="submit" class="primary">근거로 잇기 <span class="muted small">Ctrl+Enter</span></button>
         <button type="button" data-evidence-cancel>취소</button>
         <span class="small" data-evidence-message></span>
       </div>

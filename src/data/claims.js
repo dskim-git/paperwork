@@ -18,9 +18,12 @@ export const CLAIM_KINDS = [
 
 /** side: 지도에서 놓이는 쪽. for = 왼쪽(받침), against = 오른쪽(반대·조건). */
 export const STANCES = [
-  { value: 'supports', label: '받친다', short: '받침', side: 'for' },
-  { value: 'contradicts', label: '반대한다', short: '반대', side: 'against' },
-  { value: 'qualifies', label: '조건을 단다', short: '조건', side: 'against' },
+  { value: 'supports', label: '받친다', short: '받침', side: 'for',
+    description: '이 논문의 결과가 주장과 같은 방향이다. 논문에서 "~라고 보고되었다(저자, 연도)"로 쓸 수 있다' },
+  { value: 'contradicts', label: '반대한다', short: '반대', side: 'against',
+    description: '이 논문의 결과가 주장과 다르거나 반대다. 엇갈린 결과를 함께 적어야 논의가 솔직해진다' },
+  { value: 'qualifies', label: '조건을 단다', short: '조건', side: 'against',
+    description: '어떤 대상이나 상황에서만 성립한다고 말한다. "다만 ~한 경우에는"으로 붙는다' },
 ];
 
 export function stanceOf(value) {
