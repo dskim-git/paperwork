@@ -212,6 +212,7 @@ function topicDetailRow(topic, t) {
         <p class="small topic-links">
           <a href="#/papers?topic=${encodeURIComponent(topic.code)}">이 주제의 논문 ${t.total}편 보기 →</a>
           · <a href="#/search?topic=${encodeURIComponent(topic.code)}">이 주제로 논문 찾기 →</a>
+          · <a href="#/claims?topic=${encodeURIComponent(topic.code)}">이 주제의 주장 ${t.claims}개 보기 →</a>
         </p>
       </td>
     </tr>`;

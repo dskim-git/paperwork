@@ -22,6 +22,7 @@ import {
   PDF_PAGE_KIND, PDF_SELECTION_KIND, describeLocatorPages, joinSelectedText, isSelectionLocator,
 } from '../../lib/pdf-locator.js';
 import { delegate, esc, render } from '../../ui/dom.js';
+import { evidenceFormHtml, readEvidenceForm, saveEvidence } from '../claims/evidence.js';
 import { createReferenceFinder } from './ai-reference.js';
 import { extractReferenceSection } from './pdf-text.js';
 import { createPdfViewer, MAX_SCALE, MIN_SCALE } from './pdf-viewer.js';
@@ -230,9 +231,9 @@ export function readerView(params, outlet) {
   let pendingHead = null; // 쪽을 넘어 이어 붙일 앞 조각
   let editingOriginal = false;
 
-  function flash(text) {
+  function flash(text, extraHtml = '') {
     const el = root.querySelector('#note-flash');
-    if (el) { el.textContent = text; el.hidden = false; setTimeout(() => { el.hidden = true; }, 4000); }
+    if (el) { el.innerHTML = `${esc(text)} ${extraHtml}`; el.hidden = false; setTimeout(() => { el.hidden = true; }, extraHtml ? 8000 : 4000); }
   }
 
   function drawPageMemoHeader() {
@@ -327,14 +328,17 @@ export function readerView(params, outlet) {
 
     const { note, errors } = validateNote({ ...base, locator });
     if (errors.length) { flash(errors.join(' ')); return; }
-    await store.save('notes', note);
+    const saved = await store.save('notes', note);
+    lastSavedNoteId = saved.id;
     selection = null;
     pendingHead = null;
     editingOriginal = false;
     window.getSelection()?.removeAllRanges();
     drawNotePanel();
-    flash('저장했습니다.');
+    // 저장한 기록을 바로 주장에 이을 수 있게 한다(3.4절 "근거 연결(기록에서 바로)").
+    flash('저장했습니다.', `<button type="button" class="link small" data-action="link-last">주장에 잇기 →</button>`);
   }
+  let lastSavedNoteId = null;
 
   cleanups.push(delegate(panels.note, 'submit', '#note-form', (e, form) => { e.preventDefault(); saveNote(form); }));
   cleanups.push(delegate(panels.note, 'keydown', '#note-form', (e, form) => {
@@ -346,6 +350,7 @@ export function readerView(params, outlet) {
     if (action === 'clear') { selection = null; editingOriginal = false; window.getSelection()?.removeAllRanges(); drawNotePanel(); }
     if (action === 'join') { pendingHead = selection; selection = null; window.getSelection()?.removeAllRanges(); drawNotePanel(); }
     if (action === 'unjoin') { pendingHead = null; drawNotePanel(); }
+    if (action === 'link-last' && lastSavedNoteId) { linking = lastSavedNoteId; drawNotesPanel(); showTab('notes'); }
   }));
 
   // 선택이 바뀌면 읽는다. 끌어 선택하는 동안 수없이 오므로 잠시 기다렸다가 한 번만.
@@ -383,6 +388,7 @@ export function readerView(params, outlet) {
 
   // ── 기록 탭 ──────────────────────────────────────────────────────────────
   let armedDelete = null;
+  let linking = null; // 주장에 잇는 중인 기록 id. 폼이 열려 있는 동안은 다시 그리지 않는다
   function drawNotesPanel() {
     const notes = store.where('notes', (n) => n.paperId === paper.id)
       .sort((a, b) => (a.locator?.page ?? 0) - (b.locator?.page ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0));
@@ -391,18 +397,49 @@ export function readerView(params, outlet) {
       render(panels.notes, `<p class="empty">아직 기록이 없습니다. 문장을 드래그하거나 메모 탭에서 적으세요.</p>`);
       return;
     }
+    const claimChips = (n) => {
+      const claims = (n.claimIds ?? []).map((id) => store.byId('claims', id)).filter(Boolean);
+      if (!claims.length) return '';
+      return `<div class="note-claims">${claims.map((c) => `<a class="chip" href="#/claims" title="${esc(c.text)}">${c.kind === 'question' ? '? ' : ''}${esc(c.text.length > 40 ? `${c.text.slice(0, 39)}…` : c.text)}</a>`).join('')}</div>`;
+    };
     render(panels.notes, `<ul class="note-list">${notes.map((n) => `
       <li class="note-item" data-id="${esc(n.id)}">
         <div class="note-meta">
           <span class="tag">${esc(noteTypeLabel(n.type))}</span>
           ${n.locator?.page ? `<button type="button" class="link small" data-goto="${esc(n.id)}">${esc(describeLocatorPages(n.locator))}${n.locator.fileId !== file.id ? ' (다른 파일)' : ''}</button>` : ''}
+          <button type="button" class="link small" data-link="${esc(n.id)}">주장에 잇기</button>
           <button type="button" class="link small muted" data-delete="${esc(n.id)}">${armedDelete === n.id ? '정말 지우기' : '지우기'}</button>
         </div>
         ${n.originalText ? `<blockquote class="note-original-q">${esc(n.originalText)}</blockquote>` : ''}
         ${n.translation ? `<p class="note-translation"><span class="muted small">옮긴 글</span> ${esc(n.translation)}</p>` : ''}
         ${n.content ? `<p class="note-content">${esc(n.content)}</p>` : ''}
+        ${claimChips(n)}
+        ${linking === n.id ? (store.all('claims').length
+          ? evidenceFormHtml({ draft: { paperId: paper.id, noteId: n.id }, fixed: { paper: true, note: true }, formId: 'ev-form-note' })
+          : `<p class="small tag warn">아직 주장이 없습니다. <a href="#/claims">주장과 근거</a>에서 먼저 적으세요. <button type="button" class="link small" data-evidence-cancel>닫기</button></p>`) : ''}
       </li>`).join('')}</ul>`);
+    if (linking) panels.notes.querySelector('.evidence-form')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
+  cleanups.push(delegate(panels.notes, 'click', '[data-link]', (_e, b) => { linking = linking === b.dataset.link ? null : b.dataset.link; drawNotesPanel(); }));
+  cleanups.push(delegate(panels.notes, 'click', '[data-evidence-cancel]', () => { linking = null; drawNotesPanel(); }));
+  async function submitEvidence(form) {
+    const noteId = form.closest('.note-item')?.dataset.id;
+    const { evidence, errors } = readEvidenceForm(form, { paperId: paper.id, noteId });
+    const msg = form.querySelector('[data-evidence-message]');
+    if (errors.length) { msg.textContent = errors.join(' '); msg.className = 'small tag bad'; return; }
+    msg.textContent = '넣는 중…'; msg.className = 'small muted';
+    try {
+      await saveEvidence(evidence);
+      linking = null;
+      drawNotesPanel();
+    } catch (error) {
+      msg.textContent = `넣지 못했습니다: ${error.message}`; msg.className = 'small tag bad';
+    }
+  }
+  cleanups.push(delegate(panels.notes, 'submit', '.evidence-form', (e, form) => { e.preventDefault(); submitEvidence(form); }));
+  cleanups.push(delegate(panels.notes, 'keydown', '.evidence-form', (e, form) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitEvidence(form); }
+  }));
   cleanups.push(delegate(panels.notes, 'click', '[data-goto]', (_e, b) => {
     const note = store.byId('notes', b.dataset.goto);
     if (!note?.locator) return;
@@ -454,7 +491,7 @@ export function readerView(params, outlet) {
   drawNotePanel();
   drawNotesPanel();
   drawPaperPanel();
-  cleanups.push(store.subscribe(() => { drawNotesPanel(); }));
+  cleanups.push(store.subscribe(() => { if (!linking) drawNotesPanel(); })); // 잇는 폼이 열려 있으면 적던 것이 사라지지 않게 미룬다
 
   openPdf();
 
