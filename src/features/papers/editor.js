@@ -10,6 +10,8 @@
  *      그 아래 AI 미리 읽기(ai-preread.js). 폼 밖에 있지만 getField/setField로 폼의 칸을 읽고 채운다.
  *   3. 서지 — 제목이 있으면 접혀 있고 요약 한 줄만 보인다.
  *   4. 기록 — 늘 펼쳐져 있다. 긴 목록(주제 번호, 이어지는 곳)은 고른 것만 칩으로 보이고 누르면 펼친다.
+ *      주제 번호 아래에는 고른 주제마다 "이 주제에서 이 논문이 하는 일" 한 줄(topicNotes)이 있다. 후보에서 넣으면
+ *      거기 적힌 "왜 이 주제에"가 들어오고, 읽기 작업대의 "이 논문에서 볼 것"에 그대로 보인다(2026-12-19).
  *   5. 참고문헌을 손으로 고쳐 쓰기(접힘)
  *
  * 참고문헌 입력란(사람이 고쳐 쓴 것)은 맨 아래다. 위의 조각을 적으면 저절로 만들어지는 것이
@@ -159,6 +161,7 @@ export function paperEditorView(params, outlet) {
             <div class="field">
               <span class="label">주제 번호 <span class="muted">여러 개 가능</span></span>
               ${pickerHtml({ name: 'topicCodes', groups: topicGroups, selected: paper.topicCodes, addLabel: '주제 고르기', emptyText: '아직 주제가 없습니다' })}
+              <div class="topic-notes" id="topic-notes"></div>
             </div>
 
             <div class="grid-2">
@@ -242,6 +245,25 @@ export function paperEditorView(params, outlet) {
   form.addEventListener('input', refresh);
   form.addEventListener('change', refresh);
   refresh();
+
+  // 고른 주제마다 "이 주제에서 이 논문이 하는 일" 한 줄. 체크박스가 바뀌면 줄을 다시 만들되 적던 글은 지킨다.
+  const topicNotesHost = outlet.querySelector('#topic-notes');
+  const topicTitle = new Map(topics.map((t) => [t.code, t.title]));
+  const drawTopicNotes = () => {
+    const current = {};
+    for (const input of topicNotesHost.querySelectorAll('input[data-code]')) current[input.dataset.code] = input.value;
+    const saved = paper.topicNotes ?? {};
+    const codes = [...form.querySelectorAll('input[name="topicCodes"]:checked')].map((i) => i.value);
+    topicNotesHost.innerHTML = codes.length === 0 ? '' : `
+      <div class="topic-notes-label small muted">주제마다 이 논문이 하는 일 한 줄. 읽기 작업대의 "이 논문에서 볼 것"에 보입니다.</div>
+      ${codes.map((code) => `
+        <label class="topic-note-row">
+          <span class="topic-note-code"><span class="mono">${esc(code)}</span> <span class="small muted">${esc(topicTitle.get(code) ?? '')}</span></span>
+          <input name="topicNote:${esc(code)}" data-code="${esc(code)}" value="${esc(current[code] ?? saved[code] ?? '')}" placeholder="예: 먼저 시도한 조건이 고차 과제에서 유리했다는 직접 근거" />
+        </label>`).join('')}`;
+  };
+  drawTopicNotes();
+  form.addEventListener('change', (e) => { if (e.target.name === 'topicCodes') { drawTopicNotes(); refresh(); } });
 
   const stopPickers = bindPickers(form);
   const stopJump = delegate(outlet, 'click', '[data-jump]', (_e, b) => revealField(outlet.querySelector(`#${b.dataset.jump}`)));

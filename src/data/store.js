@@ -31,6 +31,7 @@ export const COLLECTIONS = [
   'claims',
   'evidence',
   'searchLogs',
+  'candidates',
 ];
 
 const state = Object.fromEntries(COLLECTIONS.map((name) => [name, new Map()]));
@@ -124,6 +125,19 @@ export async function save(name, data) {
 export async function remove(name, id) {
   const { db } = getFirebase();
   await deleteDoc(doc(db, name, id));
+}
+
+/**
+ * 여러 문서를 한 번에 지운다. 논문 리셋(설정 화면)이 쓴다. 한 묶음은 500개까지라 나눠 보낸다.
+ * entries: [{ collection, id }]
+ */
+export async function removeMany(entries) {
+  const { db } = getFirebase();
+  for (let i = 0; i < entries.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const { collection: name, id } of entries.slice(i, i + 400)) batch.delete(doc(db, name, id));
+    await batch.commit();
+  }
 }
 
 /**

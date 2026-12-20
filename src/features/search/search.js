@@ -2,8 +2,9 @@
  * 논문 찾기와 검색 기록. (docs/앱-청사진.md 3.7절, 11절 1번)
  *
  * 위: 주제를 고르면 그 주제의 국문·영문 검색어가 들어온다. 고쳐도 된다. "AI로 찾기"는 서버가 웹 검색 도구로
- * 후보를 모아 온다. 후보마다 "추가"를 누르면 그 주제가 붙은 논문이 "존재 확인" 상태로 생긴다.
- * 같은 DOI나 제목이 이미 있으면 추가 대신 "열기"가 나온다.
+ * 후보를 모아 온다. 후보마다 "후보에 넣기"를 누르면 그 주제가 붙은 후보(candidates)가 생긴다. 논문 목록에 바로
+ * 넣지 않는다(2026-12-19): 후보 화면에서 살펴본 뒤 "논문에 넣기"를 눌러야 논문이 된다.
+ * 같은 DOI나 제목이 이미 후보나 논문에 있으면 그쪽으로 가는 길이 나온다.
  *
  * 가운데: 사이트 바로가기. 주소에 검색어를 실을 수 있는 곳은 바로 열고, 안 되는 곳은 검색어를 복사해 두고 연다.
  *
@@ -11,12 +12,13 @@
  * 찾은 수·고른 수는 줄에서 바로 고친다. 논문의 연구 방법 장에 그대로 쓸 수 있다(2.6절).
  *
  * AI 찾기의 후보는 기록 줄에 같이 저장한다(result). 토큰을 써서 찾은 것을 그때 추가하지 않았다고 다시 찾게 하지 않는다.
- * 기록 줄의 "후보 보기"로 다시 꺼내 추가할 수 있고, 화면을 열면 마지막 찾기가 그대로 보인다.
+ * 기록 줄의 "후보 보기"로 다시 꺼내 넣을 수 있고, 화면을 열면 마지막 찾기가 그대로 보인다.
+ * "고른 수"는 후보 화면에서 논문에 넣을 때 오른다(후보가 logId로 이 줄을 가리킨다).
  */
 
 import { currentQuery } from '../../app/router.js';
 import { AiError, estimateCost, streamAi } from '../../data/ai.js';
-import { emptyPaper } from '../../data/papers.js';
+import { emptyCandidate, findSame, withTopicCodes } from '../../data/candidates.js';
 import { TOPIC_GROUPS } from '../../data/seed/topics.js';
 import * as store from '../../data/store.js';
 import { delegate, esc, render } from '../../ui/dom.js';
@@ -44,12 +46,13 @@ function resultFromLog(log) {
   return { data: log.result, usage: log.usage ?? null, model: log.model ?? null, logId: log.id, date: log.date, query: log.query, topicCode: log.topicCode };
 }
 
-function normTitle(s) { return String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); }
-
+/** 같은 논문이 이미 어디에 있나. 논문 목록이 먼저, 그다음 후보. */
 function findExisting(c) {
-  const doi = (c.doi ?? '').toLowerCase();
-  const title = normTitle(c.title);
-  return store.all('papers').find((p) => (doi && (p.doi ?? '').toLowerCase() === doi) || (title && normTitle(p.title) === title)) ?? null;
+  const paper = findSame(store.all('papers'), c);
+  if (paper) return { kind: 'paper', doc: paper };
+  const candidate = findSame(store.all('candidates'), c);
+  if (candidate) return { kind: 'candidate', doc: candidate };
+  return null;
 }
 
 function authorsText(list) {
@@ -116,12 +119,12 @@ export function searchView(_params, outlet) {
         ${r ? `
         <div class="card">
           <h2>후보 ${r.data.candidates.length}편 <span class="muted">${esc(r.topicCode ?? '')} · ${esc(r.date ?? '')} · ${esc(r.query ?? '')}</span></h2>
-          <p class="small muted">후보는 검색 기록에 저장되어 있습니다. 지금 추가하지 않아도 아래 기록의 "후보 보기"로 다시 꺼낼 수 있습니다.</p>
-          ${r.data.dropped ? `<p class="small muted">이미 목록에 있는 논문 ${r.data.dropped}편은 뺐습니다.</p>` : ''}
+          <p class="small muted">"후보에 넣기"를 누르면 <a href="#/candidates?topic=${encodeURIComponent(r.topicCode ?? '')}">후보 화면</a>에 들어갑니다. 거기서 살펴본 뒤 논문에 넣습니다. 지금 넣지 않아도 아래 기록의 "후보 보기"로 다시 꺼낼 수 있습니다.</p>
+          ${r.data.dropped ? `<p class="small muted">이미 논문이나 후보에 있는 ${r.data.dropped}편은 뺐습니다.</p>` : ''}
           ${r.data.candidates.length === 0 ? '<p class="empty">새로 찾은 후보가 없습니다.</p>' : `<ul class="cand-list">${r.data.candidates.map((c, i) => {
             const [confText, confClass] = CONFIDENCE[c.confidence] ?? CONFIDENCE.low;
-            const added = c.paperId ? store.byId('papers', c.paperId) : null;
-            const existing = added ?? findExisting(c);
+            const added = c.candidateId ? store.byId('candidates', c.candidateId) : null;
+            const existing = added ? { kind: 'candidate', doc: added } : findExisting(c);
             const bits = [c.journal, c.year].filter(Boolean).join(', ');
             return `<li class="cand">
               <div class="cand-head"><span class="tag ${confClass}">${confText}</span> <span class="tag">${esc(c.language === 'ko' ? '국내' : '국외')}</span> <span class="muted small">${esc(c.source)}</span></div>
@@ -131,8 +134,10 @@ export function searchView(_params, outlet) {
               ${c.fit ? `<p class="small cand-fit"><span class="muted">왜 이 주제에</span> ${esc(c.fit)}</p>` : ''}
               <div class="cand-actions">
                 ${existing
-                  ? `<span class="small tag ${added ? 'ok' : 'warn'}">${added ? '추가했습니다' : '이미 목록에 있습니다'}</span> <a href="#/papers/${esc(existing.id)}" class="small">열기 →</a>`
-                  : `<button type="button" class="primary small" data-add="${i}">추가</button>`}
+                  ? (existing.kind === 'paper'
+                    ? `<span class="small tag warn">이미 논문에 있습니다</span> <a href="#/papers/${esc(existing.doc.id)}" class="small">열기 →</a>`
+                    : `<span class="small tag ${added ? 'ok' : 'warn'}">${added ? '후보에 넣었습니다' : '이미 후보에 있습니다'}</span> <a href="#/candidates?topic=${encodeURIComponent(r.topicCode ?? '')}" class="small">후보 화면 →</a>`)
+                  : `<button type="button" class="primary small" data-add="${i}">후보에 넣기</button>`}
                 ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener" class="small">원문 쪽</a>` : ''}
                 ${c.doi ? `<a href="https://doi.org/${esc(c.doi)}" target="_blank" rel="noopener" class="small">DOI</a>` : ''}
                 <a href="https://scholar.google.com/scholar?q=${encodeURIComponent(c.title)}" target="_blank" rel="noopener" class="small">Scholar</a>
@@ -195,8 +200,9 @@ export function searchView(_params, outlet) {
     Object.assign(state, { phase: 'running', note: '', result: null, error: '' });
     draw();
     try {
-      // 이미 있는 논문은 모델에게도 알리고(제목·DOI), 받은 뒤에도 한 번 더 거른다. 모델이 빼먹는 일이 있다.
-      const existing = store.all('papers').filter((p) => p.title).map((p) => p.doi ? `${p.title} (doi:${p.doi})` : p.title);
+      // 이미 있는 논문과 후보는 모델에게도 알리고(제목·DOI), 받은 뒤에도 한 번 더 거른다. 모델이 빼먹는 일이 있다.
+      const known = [...store.all('papers'), ...store.all('candidates').filter((c) => (c.topicCodes ?? []).includes(state.topicCode))];
+      const existing = known.filter((p) => p.title).map((p) => p.doi ? `${p.title} (doi:${p.doi})` : p.title);
       const result = await streamAi({
         kind: 'search',
         topic: topic ? { code: topic.code, title: topic.title, role: topic.role ?? '', question: topic.question ?? '' } : null,
@@ -227,29 +233,31 @@ export function searchView(_params, outlet) {
     draw();
   }
 
+  /** AI가 찾은 후보를 후보 화면(candidates)에 넣는다. 논문은 아직 아니다. 주제는 이 찾기의 주제 하나, fit은 모델의 한 줄. */
   async function addCandidate(i) {
     const c = state.result?.data?.candidates?.[i];
     if (!c) return;
-    const topic = topics.find((t) => t.code === state.topicCode);
-    const saved = await store.save('papers', {
-      ...emptyPaper(),
+    const topicCode = state.result.topicCode ?? state.topicCode;
+    const saved = await store.save('candidates', withTopicCodes({
+      ...emptyCandidate(),
       title: c.title,
-      authors: (c.authors ?? []).filter((a) => a.family).map((a) => ({ family: a.family, given: a.given ?? '' })),
+      authors: (c.authors ?? []).filter((a) => a.family).map((a) => (a.given ? { family: a.family, given: a.given } : { family: a.family })),
       year: Number.isInteger(c.year) ? c.year : null,
       journal: c.journal ?? '',
       doi: c.doi || null,
       url: c.url ?? '',
       language: c.language === 'ko' ? 'ko' : 'en',
       origin: c.language === 'ko' ? 'domestic' : 'foreign',
-      topicCodes: topic ? [topic.code] : [],
-      status: c.confidence === 'low' ? 'remembered' : 'found',
-      memo: [`AI 찾기(${today()}, ${c.source})`, c.summary && `검색 결과 요약: ${c.summary}`, c.fit && `주제와의 관계: ${c.fit}`].filter(Boolean).join('\n'),
-    });
-    c.paperId = saved.id;
-    if (state.result.logId) {
-      const log = store.byId('searchLogs', state.result.logId);
-      await store.save('searchLogs', { id: state.result.logId, picked: (log?.picked ?? 0) + 1, result: state.result.data });
-    }
+      summary: c.summary ?? '',
+      topics: topicCode ? [{ code: topicCode, fit: c.fit ?? '' }] : [],
+      source: `AI 웹 검색(${c.source ?? ''})`,
+      verified: 'web',
+      confidence: c.confidence ?? 'medium',
+      foundAt: today(),
+      logId: state.result.logId ?? null, // 논문에 넣을 때 이 줄의 고른 수가 오른다
+    }));
+    c.candidateId = saved.id;
+    if (state.result.logId) await store.save('searchLogs', { id: state.result.logId, result: state.result.data });
     draw();
   }
 

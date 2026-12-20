@@ -70,6 +70,7 @@ export function emptyPaper() {
     keywords: '',
     citationOverride: '',
     topicCodes: [],
+    topicNotes: {}, // 주제 번호마다 "이 논문이 그 주제에서 하는 일" 한 줄. 후보에서 넣을 때 fit이 들어오고, 읽기 작업대의 초점이 된다
     role: '',
     overview: '',
     keyFindings: '',
@@ -99,6 +100,19 @@ export const RECORD_FIELDS = [
 
 export function countFilled(paper) {
   return RECORD_FIELDS.filter((f) => f.filled(paper)).length;
+}
+
+/** 폼의 topicNote:<번호> 칸들을 { 번호: 글 }로. 고른 주제 번호의 것만, 빈 칸은 뺀다. */
+function readTopicNotes(form) {
+  const codes = new Set(form.getAll('topicCodes').map(String));
+  const notes = {};
+  for (const [key, value] of form.entries()) {
+    if (!key.startsWith('topicNote:')) continue;
+    const code = key.slice('topicNote:'.length);
+    const text = String(value ?? '').trim();
+    if (code && codes.has(code) && text) notes[code] = text;
+  }
+  return notes;
 }
 
 /**
@@ -143,6 +157,7 @@ export function readPaperForm(form) {
     keywords: text('keywords'),
     citationOverride: text('citationOverride'),
     topicCodes: form.getAll('topicCodes').map(String),
+    topicNotes: readTopicNotes(form),
     role: text('role'),
     overview: text('overview'),
     keyFindings: text('keyFindings'),

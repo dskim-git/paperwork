@@ -11,13 +11,14 @@
  * 어긋나면 어느 쪽이 맞는지 알 수 없다. 자료가 수천 건이어도 셈은 한순간이다.
  */
 
+import { tallyCandidates } from '../../data/candidates.js';
 import { PAPER_STATUSES } from '../../data/papers.js';
 import * as store from '../../data/store.js';
 import { TOPIC_GROUPS } from '../../data/seed/topics.js';
 import { count, delegate, esc, render } from '../../ui/dom.js';
 
-/** 주제 하나의 셈. 순수 함수라 검사할 수 있다. */
-export function tallyTopic(code, papers, claims, evidence) {
+/** 주제 하나의 셈. 순수 함수라 검사할 수 있다. candidates는 후보 화면의 후보(검토 전 수를 센다). */
+export function tallyTopic(code, papers, claims, evidence, candidates = [], papersById = new Map()) {
   const mine = papers.filter((p) => (p.topicCodes ?? []).includes(code));
   const byStatus = Object.fromEntries(PAPER_STATUSES.map((s) => [s.value, 0]));
   let domestic = 0;
@@ -44,6 +45,7 @@ export function tallyTopic(code, papers, claims, evidence) {
     claims: myClaims.length,
     unsupported,
     contradicting,
+    pendingCandidates: tallyCandidates(candidates, code, papersById).pending,
   };
 }
 
@@ -83,7 +85,9 @@ export function dashboardView(_params, outlet) {
     const claims = store.all('claims');
     const evidence = store.all('evidence');
 
-    const tallies = new Map(topics.map((t) => [t.code, tallyTopic(t.code, papers, claims, evidence)]));
+    const candidates = store.all('candidates');
+    const papersById = new Map(papers.map((p) => [p.id, p]));
+    const tallies = new Map(topics.map((t) => [t.code, tallyTopic(t.code, papers, claims, evidence, candidates, papersById)]));
 
     const fulltext = papers.filter((p) => p.status === 'fulltext').length;
     const unsupported = [...tallies.values()].reduce((n, t) => n + t.unsupported, 0);
@@ -95,6 +99,8 @@ export function dashboardView(_params, outlet) {
     const noRole = papers.filter((p) => !p.role).length;
     if (noRole) alerts.push({ text: `맡는 일이 비어 있는 논문 ${noRole}편`, href: '#/papers?role=__none' });
     if (unsupported) alerts.push({ text: `근거 없는 주장 ${unsupported}개`, href: '#/claims' });
+    const pendingCandidates = tallyCandidates(candidates, '', papersById).pending;
+    if (pendingCandidates) alerts.push({ text: `검토할 후보 ${pendingCandidates}편`, href: '#/candidates' });
     const questions = claims.filter((c) => c.kind === 'question').length;
     if (questions) alerts.push({ text: `아직 "확인할 질문"인 채로 남은 것 ${questions}개`, href: '#/claims' });
 
@@ -119,7 +125,7 @@ export function dashboardView(_params, outlet) {
               <tr>
                 <th>번호</th><th>주제</th><th class="role detail">맡는 일</th>
                 <th class="num">논문</th><th class="num">전문</th>
-                <th class="num detail">초록</th><th class="num detail">후보</th><th class="num detail">국내/국외</th>
+                <th class="num detail">초록</th><th class="num detail">검토할 후보</th><th class="num detail">국내/국외</th>
                 <th class="num">주장</th><th class="num">근거 없음</th><th class="num detail">반대 근거</th>
               </tr>
             </thead>
@@ -211,6 +217,7 @@ function topicDetailRow(topic, t) {
         </dl>
         <p class="small topic-links">
           <a href="#/papers?topic=${encodeURIComponent(topic.code)}">이 주제의 논문 ${t.total}편 보기 →</a>
+          · <a href="#/candidates?topic=${encodeURIComponent(topic.code)}">검토할 후보 ${t.pendingCandidates}편 →</a>
           · <a href="#/search?topic=${encodeURIComponent(topic.code)}">이 주제로 논문 찾기 →</a>
           · <a href="#/claims?topic=${encodeURIComponent(topic.code)}">이 주제의 주장 ${t.claims}개 보기 →</a>
         </p>
@@ -219,7 +226,6 @@ function topicDetailRow(topic, t) {
 }
 
 function topicRow(topic, t, open) {
-  const candidates = t.byStatus.remembered + t.byStatus.found + t.byStatus.bibliography;
   const empty = t.total === 0 && t.claims === 0;
   return `
     <tr class="${empty ? 'row-empty' : ''} ${open ? 'is-open' : ''}">
@@ -229,7 +235,7 @@ function topicRow(topic, t, open) {
       <td class="num">${count(t.total)}</td>
       <td class="num">${count(t.byStatus.fulltext)}</td>
       <td class="num detail">${count(t.byStatus.abstract)}</td>
-      <td class="num detail">${count(candidates)}</td>
+      <td class="num detail">${t.pendingCandidates ? `<a href="#/candidates?topic=${encodeURIComponent(topic.code)}">${t.pendingCandidates}</a>` : count(0)}</td>
       <td class="num detail">${count(t.domestic)}/${count(t.foreign)}</td>
       <td class="num">${count(t.claims)}</td>
       <td class="num">${t.unsupported ? `<span class="tag warn">${t.unsupported}</span>` : count(0)}</td>

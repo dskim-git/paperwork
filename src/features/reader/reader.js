@@ -6,6 +6,10 @@
  *
  * 문장을 드래그하면 `메모` 탭으로 저절로 넘어간다. 드래그는 "이 문장으로 무언가 하겠다"는 뜻이다.
  *
+ * 오른쪽 맨 위에는 "이 논문에서 볼 것"(2026-12-19)이 있다. 이 논문에 붙은 주제 번호마다 그 주제의 질문과,
+ * 후보에서 넣을 때 적힌 "왜 이 논문"(topicNotes)을 보인다. 읽는 동안 어느 주제의 눈으로 읽어야 하는지 잊지 않게.
+ * 접으면 번호만 한 줄로 남고, 접힌 상태는 브라우저에 기억한다.
+ *
  * 고른 문장은 기본적으로 고칠 수 없다. 인용은 원문 그대로여야 한다. 다만 드래그가 잘못 집은
  * 띄어쓰기와 마침표를 다듬는 길은 열어 둔다(눌러야 열린다). 다듬어도 집은 그대로는
  * locator.selectedText에 남는다. 그것이 안전망이다.
@@ -29,6 +33,8 @@ import { createPdfViewer, MAX_SCALE, MIN_SCALE } from './pdf-viewer.js';
 import { readSelection } from './selection.js';
 
 const SPLIT_KEY = 'paperwork.readerSplit';
+const FOCUS_KEY = 'paperwork.readerFocusOpen';
+const QUESTION_LABEL = { I: '확보할 근거', A: '확인할 질문', B: '가져올 핵심', M: '문헌에서 확보할 것' };
 const NARROW = 820;
 
 export function readerView(params, outlet) {
@@ -75,6 +81,7 @@ export function readerView(params, outlet) {
         <div class="reader-left"><div class="pdf-scroll" id="pdf-scroll"><div class="pdf-status" id="pdf-status">PDF를 여는 중…</div></div></div>
         <div class="reader-divider" id="divider" title="끌어서 너비 바꾸기"></div>
         <div class="reader-right">
+          <div id="reader-focus"></div>
           <div class="panel-tabs">
             <button type="button" data-tab="note" class="active">메모</button>
             <button type="button" data-tab="notes">기록 <span id="notes-count" class="muted"></span></button>
@@ -455,6 +462,33 @@ export function readerView(params, outlet) {
     await store.remove('notes', id);
   }));
 
+  // ── 이 논문에서 볼 것: 주제 번호마다 질문과 "왜 이 논문" ──────────────────────
+  const focusHost = root.querySelector('#reader-focus');
+  function drawFocus() {
+    const p = store.byId('papers', paper.id) ?? paper;
+    const codes = p.topicCodes ?? [];
+    const open = localStorage.getItem(FOCUS_KEY) !== '0';
+    const topics = codes.map((code) => store.byId('topics', code) ?? { code, title: '', group: 'A' });
+    const notes = p.topicNotes ?? {};
+    render(focusHost, `
+      <details class="reader-focus" ${open ? 'open' : ''}>
+        <summary>
+          <span class="focus-label">이 논문에서 볼 것</span>
+          <span class="focus-chips">${codes.length ? codes.map((c) => `<span class="tag mono">${esc(c)}</span>`).join('') : '<span class="small muted">주제 번호 없음</span>'}</span>
+          <span class="focus-toggle small muted">${open ? '접기' : '펴기'}</span>
+        </summary>
+        ${codes.length === 0
+          ? `<p class="small muted focus-empty">이 논문에 주제 번호가 없습니다. <a href="#/papers/${esc(paper.id)}">논문 화면</a>에서 고르면 그 주제의 질문이 여기 보입니다.</p>`
+          : `<ul class="focus-list">${topics.map((t) => `
+            <li>
+              <div class="focus-head"><span class="tag mono">${esc(t.code)}</span> <strong>${esc(t.title)}</strong> <a href="#/claims?topic=${encodeURIComponent(t.code)}" class="small focus-link">주장 →</a></div>
+              ${t.question ? `<div class="focus-q"><span class="muted">${esc(QUESTION_LABEL[t.group] ?? '확인할 질문')}</span> ${esc(t.question)}</div>` : ''}
+              ${notes[t.code] ? `<div class="focus-fit"><span class="muted">왜 이 논문</span> ${esc(notes[t.code])}</div>` : ''}
+            </li>`).join('')}</ul>`}
+      </details>`);
+    focusHost.querySelector('details')?.addEventListener('toggle', (e) => localStorage.setItem(FOCUS_KEY, e.target.open ? '1' : '0'));
+  }
+
   // ── 논문 탭: 읽으며 채우는 항목 ──────────────────────────────────────────
   function drawPaperPanel() {
     const p = store.byId('papers', paper.id) ?? paper;
@@ -491,7 +525,8 @@ export function readerView(params, outlet) {
   drawNotePanel();
   drawNotesPanel();
   drawPaperPanel();
-  cleanups.push(store.subscribe(() => { if (!linking) drawNotesPanel(); })); // 잇는 폼이 열려 있으면 적던 것이 사라지지 않게 미룬다
+  drawFocus();
+  cleanups.push(store.subscribe(() => { if (!linking) drawNotesPanel(); drawFocus(); })); // 잇는 폼이 열려 있으면 적던 것이 사라지지 않게 미룬다
 
   openPdf();
 

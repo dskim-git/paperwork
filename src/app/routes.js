@@ -4,6 +4,7 @@
  * 순서가 뜻이 있다. `/papers/new`가 `/papers/:id`보다 앞에 와야 "new"가 id로 읽히지 않는다.
  */
 
+import { candidatesView } from '../features/candidates/candidates.js';
 import { claimsView } from '../features/claims/claims.js';
 import { dashboardView } from '../features/dashboard/dashboard.js';
 import { exportView } from '../features/export/export.js';
@@ -18,6 +19,7 @@ import { addRoute } from './router.js';
 export const MENU = [
   { path: '/', label: '현황' },
   { path: '/papers', label: '논문' },
+  { path: '/candidates', label: '후보' },
   { path: '/claims', label: '주장과 근거' },
   { path: '/map', label: '연결 지도' },
   { path: '/search', label: '논문 찾기' },
@@ -30,6 +32,7 @@ export function registerRoutes() {
   addRoute('/papers/new', paperEditorView);
   addRoute('/papers/:id', paperEditorView);
   addRoute('/read/:id', readerView);
+  addRoute('/candidates', candidatesView);
   addRoute('/claims', claimsView);
   addRoute('/map', mapView);
   addRoute('/export', exportView);
