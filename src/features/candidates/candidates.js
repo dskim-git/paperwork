@@ -56,6 +56,8 @@ export function candidatesView(_params, outlet) {
   let guideOpen = localStorage.getItem(GUIDE_KEY) !== '0';
   let introOpen = localStorage.getItem(INTRO_KEY) !== '0';
   let adding = false;
+  // 펼쳐 둔 메모(후보 id). 저장하면 다시 그려지므로 여기에 둬야 펼친 채로 남는다.
+  const openNotes = new Set();
   let stopPickers = null;
   let doiController = null;
 
@@ -142,6 +144,24 @@ export function candidatesView(_params, outlet) {
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + 2}px`;
   }
+  // 메모는 길어질 수 있어(상담 기록 등) 접어 둔다. 접으면 첫 줄과 길이만, 펼치면 전체를 읽고 고친다. 비어 있으면 바로 적게 펼친다.
+  function noteHtml(c) {
+    const note = c.note ?? '';
+    const open = !note || openNotes.has(c.id);
+    const first = note.split('\n').find((line) => line.trim()) ?? '';
+    const lines = note ? note.split('\n').length : 0;
+    return `
+      <details class="cand-note-box" data-note-box ${open ? 'open' : ''}>
+        <summary class="small">
+          <span class="cand-note-label">메모</span>
+          ${note
+            ? `<span class="cand-note-preview">${esc(first)}</span><span class="muted cand-note-size">${lines}줄 · ${note.length}자</span>`
+            : '<span class="muted">비어 있음</span>'}
+        </summary>
+        <textarea class="cand-note" data-note rows="1" placeholder="메모: 왜 넣는지, 왜 빼는지, 확인할 것, 상담한 내용">${esc(note)}</textarea>
+      </details>`;
+  }
+
   function fitNotes(root) {
     root.querySelectorAll('.cand-note').forEach(fitNote);
   }
@@ -278,7 +298,7 @@ export function candidatesView(_params, outlet) {
           ${korean ? `<a href="${riss}" target="_blank" rel="noopener" class="small">RISS</a>` : ''}
           <span class="small muted">${esc(c.source ?? '')}</span>
         </div>
-        <textarea class="cand-note" data-note rows="1" placeholder="메모: 왜 넣는지, 왜 빼는지, 확인할 것">${esc(c.note ?? '')}</textarea>
+        ${noteHtml(c)}
       </li>`;
   }
 
@@ -416,7 +436,26 @@ export function candidatesView(_params, outlet) {
   }));
   cleanups.push(delegate(outlet, 'click', '[data-reject]', (_e, b) => reject(b.closest('.cand-card').dataset.id)));
   cleanups.push(delegate(outlet, 'click', '[data-restore]', (_e, b) => restore(b.closest('.cand-card').dataset.id)));
-  cleanups.push(delegate(outlet, 'input', '[data-note]', (_e, el) => fitNote(el)));
+  cleanups.push(delegate(outlet, 'input', '[data-note]', (_e, el) => {
+    fitNote(el);
+    openNotes.add(el.closest('.cand-card').dataset.id); // 적는 중인 메모는 저장 뒤에도 펼친 채로
+  }));
+  // toggle은 위로 올라오지 않지만 잡기 단계(capture)에서는 바깥에서 들을 수 있다.
+  const onNoteToggle = (e) => {
+    const box = e.target;
+    if (!(box instanceof HTMLElement) || !box.matches('[data-note-box]')) return;
+    const id = box.closest('.cand-card')?.dataset.id;
+    if (!id) return;
+    if (box.open) {
+      openNotes.add(id);
+      const area = box.querySelector('.cand-note');
+      if (area) fitNote(area);
+    } else {
+      openNotes.delete(id);
+    }
+  };
+  outlet.addEventListener('toggle', onNoteToggle, true);
+  cleanups.push(() => outlet.removeEventListener('toggle', onNoteToggle, true));
   // 창 폭이 바뀌면(아이패드 회전 등) 줄바꿈이 달라지므로 다시 잰다.
   const onResize = () => fitNotes(outlet);
   window.addEventListener('resize', onResize);
