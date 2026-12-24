@@ -30,7 +30,6 @@ import { delegate, esc, render } from '../../ui/dom.js';
 import { bindPickers, pickerHtml } from '../../ui/picker.js';
 
 const GUIDE_KEY = 'paperwork.candGuideOpen';
-const INTRO_KEY = 'paperwork.candIntroOpen';
 const QUESTION_LABEL = { I: '확보할 근거', A: '확인할 질문', B: '가져올 핵심', M: '문헌에서 확보할 것' };
 
 const filter = { topic: '', status: 'pending', origin: '', multi: false, q: '', sort: 'relevance' };
@@ -54,7 +53,8 @@ export function candidatesView(_params, outlet) {
 
   let mobileView = filter.topic ? 'detail' : 'list';
   let guideOpen = localStorage.getItem(GUIDE_KEY) !== '0';
-  let introOpen = localStorage.getItem(INTRO_KEY) !== '0';
+  // 주제 머리와 안내는 화면에 들어올 때마다 접힌 채로 시작한다. 이 화면 안에서 주제를 옮기는 동안만 펼친 상태를 기억한다.
+  let introOpen = false;
   let adding = false;
   // 펼쳐 둔 메모(후보 id). 저장하면 다시 그려지므로 여기에 둬야 펼친 채로 남는다.
   const openNotes = new Set();
@@ -131,7 +131,6 @@ export function candidatesView(_params, outlet) {
     outlet.querySelector('[data-guide]')?.addEventListener('toggle', (e) => { guideOpen = e.target.open; localStorage.setItem(GUIDE_KEY, guideOpen ? '1' : '0'); });
     outlet.querySelector('[data-intro]')?.addEventListener('toggle', (e) => {
       introOpen = e.target.open;
-      localStorage.setItem(INTRO_KEY, introOpen ? '1' : '0');
       const hint = e.target.querySelector('.cand-intro-hint');
       if (hint) hint.textContent = introOpen ? '접기' : '펼치기';
     });
@@ -144,10 +143,10 @@ export function candidatesView(_params, outlet) {
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + 2}px`;
   }
-  // 메모는 길어질 수 있어(상담 기록 등) 접어 둔다. 접으면 첫 줄과 길이만, 펼치면 전체를 읽고 고친다. 비어 있으면 바로 적게 펼친다.
+  // 메모는 길어질 수 있어(상담 기록 등) 접어 둔다. 접으면 첫 줄과 길이만, 펼치면 전체를 읽고 고친다. 처음에는 모두 접어 둔다.
   function noteHtml(c) {
     const note = c.note ?? '';
-    const open = !note || openNotes.has(c.id);
+    const open = openNotes.has(c.id);
     const first = note.split('\n').find((line) => line.trim()) ?? '';
     const lines = note ? note.split('\n').length : 0;
     return `
