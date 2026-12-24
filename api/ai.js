@@ -19,7 +19,15 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { isAllowedModel } from './_lib/models.js';
 import { KINDS } from './_lib/prompts.js';
 
-export const config = { maxDuration: 60 };
+/*
+  최대 실행 시간(초). 미리 읽기는 PDF 전체를 읽고 깊게 생각한 뒤 JSON을 쓰므로 60초를 넘기기 쉽다.
+  60으로 두었을 때 Vercel이 504로 끊었다(2026-12-24). Hobby + Fluid compute의 최대가 300이다.
+  코드의 값이 vercel.json·대시보드보다 앞선다.
+*/
+export const config = { maxDuration: 300 };
+
+/** 모델이 생각만 하고 글자를 내지 않는 동안에도 연결이 살아 있게 보내는 신호의 간격. */
+const HEARTBEAT_MS = 15_000;
 
 const JWKS = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'),
@@ -90,6 +98,9 @@ export default async function handler(request) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (event) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      // 첫 바이트를 바로 보내 응답을 연다. 그 뒤로는 주기적으로 살아 있다는 신호만 보낸다(화면은 무시한다).
+      send({ type: 'progress' });
+      const heartbeat = setInterval(() => { try { send({ type: 'progress' }); } catch { /* 이미 닫힘 */ } }, HEARTBEAT_MS);
       try {
         /*
           안전 분류기가 거절하면(stop_reason: refusal) 같은 요청을 다른 모델로 서버가 다시 돌린다.
@@ -159,6 +170,7 @@ export default async function handler(request) {
           : error?.message ?? String(error);
         send({ type: 'error', message });
       } finally {
+        clearInterval(heartbeat);
         controller.close();
       }
     },
