@@ -126,6 +126,17 @@ export function candidatesView(_params, outlet) {
     stopPickers = addForm ? bindPickers(addForm) : null;
     // details의 toggle은 위로 올라오지 않아 위임으로 못 듣는다. 그릴 때마다 직접 단다.
     outlet.querySelector('[data-guide]')?.addEventListener('toggle', (e) => { guideOpen = e.target.open; localStorage.setItem(GUIDE_KEY, guideOpen ? '1' : '0'); });
+    fitNotes(outlet);
+  }
+
+  // 메모 칸은 적은 만큼 늘어나 글이 다 보이게 한다(field-sizing을 못 쓰는 브라우저용).
+  function fitNote(el) {
+    if (!el.offsetParent) return; // 숨은 칸은 높이를 잴 수 없다
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }
+  function fitNotes(root) {
+    root.querySelectorAll('.cand-note').forEach(fitNote);
   }
 
   function emptyText() {
@@ -252,7 +263,7 @@ export function candidatesView(_params, outlet) {
           ${korean ? `<a href="${riss}" target="_blank" rel="noopener" class="small">RISS</a>` : ''}
           <span class="small muted">${esc(c.source ?? '')}</span>
         </div>
-        <input class="cand-note" data-note placeholder="메모: 왜 넣는지, 왜 빼는지, 확인할 것" value="${esc(c.note ?? '')}" />
+        <textarea class="cand-note" data-note rows="1" placeholder="메모: 왜 넣는지, 왜 빼는지, 확인할 것">${esc(c.note ?? '')}</textarea>
       </li>`;
   }
 
@@ -377,7 +388,7 @@ export function candidatesView(_params, outlet) {
     const ul = outlet.querySelector('.cand-cards');
     const n = outlet.querySelector('.cand-n');
     if (n) n.textContent = `${list.length}편`;
-    if (ul) ul.innerHTML = list.map((c) => cardHtml(c, topicsByCode, papersById)).join('');
+    if (ul) { ul.innerHTML = list.map((c) => cardHtml(c, topicsByCode, papersById)).join(''); fitNotes(ul); }
     else if (list.length) draw();
   }));
   cleanups.push(delegate(outlet, 'submit', '#cand-filters', (e) => e.preventDefault()));
@@ -390,6 +401,11 @@ export function candidatesView(_params, outlet) {
   }));
   cleanups.push(delegate(outlet, 'click', '[data-reject]', (_e, b) => reject(b.closest('.cand-card').dataset.id)));
   cleanups.push(delegate(outlet, 'click', '[data-restore]', (_e, b) => restore(b.closest('.cand-card').dataset.id)));
+  cleanups.push(delegate(outlet, 'input', '[data-note]', (_e, el) => fitNote(el)));
+  // 창 폭이 바뀌면(아이패드 회전 등) 줄바꿈이 달라지므로 다시 잰다.
+  const onResize = () => fitNotes(outlet);
+  window.addEventListener('resize', onResize);
+  cleanups.push(() => window.removeEventListener('resize', onResize));
   cleanups.push(delegate(outlet, 'change', '[data-note]', (_e, input) => {
     store.save('candidates', { id: input.closest('.cand-card').dataset.id, note: input.value.trim() });
   }));

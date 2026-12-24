@@ -740,7 +740,7 @@ main.outlet.fill { max-width: none; padding: 0; height: calc(100vh - var(--topba
 .fit-text { color: var(--ink); }
 .cand-card .cand-actions { margin-top: var(--space-2); }
 .cand-card .cand-actions button.small { min-height: 34px; }
-.cand-note { margin-top: var(--space-2); min-height: 34px; font-size: var(--text-s); background: transparent; border-color: transparent; border-bottom-color: var(--line-2); border-radius: 0; padding-left: 0; }
+.cand-note { display: block; width: 100%; margin-top: var(--space-2); min-height: 34px; font-size: var(--text-s); line-height: 1.6; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; field-sizing: content; background: transparent; border-color: transparent; border-bottom-color: var(--line-2); border-radius: 0; padding-left: 0; }
 .cand-note:focus { background: var(--bg); border-color: var(--link); border-radius: var(--radius); padding-left: var(--space-3); }
 .cand-add-toggle { margin: var(--space-4) 0 0; }
 .cand-add { margin-top: var(--space-4); }
