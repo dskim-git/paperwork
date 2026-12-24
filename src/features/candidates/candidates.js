@@ -30,6 +30,7 @@ import { delegate, esc, render } from '../../ui/dom.js';
 import { bindPickers, pickerHtml } from '../../ui/picker.js';
 
 const GUIDE_KEY = 'paperwork.candGuideOpen';
+const INTRO_KEY = 'paperwork.candIntroOpen';
 const QUESTION_LABEL = { I: '확보할 근거', A: '확인할 질문', B: '가져올 핵심', M: '문헌에서 확보할 것' };
 
 const filter = { topic: '', status: 'pending', origin: '', multi: false, q: '', sort: 'relevance' };
@@ -53,6 +54,7 @@ export function candidatesView(_params, outlet) {
 
   let mobileView = filter.topic ? 'detail' : 'list';
   let guideOpen = localStorage.getItem(GUIDE_KEY) !== '0';
+  let introOpen = localStorage.getItem(INTRO_KEY) !== '0';
   let adding = false;
   let stopPickers = null;
   let doiController = null;
@@ -105,8 +107,7 @@ export function candidatesView(_params, outlet) {
           <div class="claims-list">${topicListHtml(topics, candidates, papersById)}</div>
           <div class="claims-detail">
             <button type="button" class="small detail-back" data-action="back">← 주제 목록</button>
-            ${topic ? topicHeadHtml(topic, scopeTally) : allHeadHtml()}
-            ${guideHtml()}
+            ${introHtml(topic, scopeTally)}
             ${filtersHtml(list.length)}
             ${list.length === 0
               ? `<p class="empty">${emptyText()}</p>`
@@ -126,6 +127,12 @@ export function candidatesView(_params, outlet) {
     stopPickers = addForm ? bindPickers(addForm) : null;
     // details의 toggle은 위로 올라오지 않아 위임으로 못 듣는다. 그릴 때마다 직접 단다.
     outlet.querySelector('[data-guide]')?.addEventListener('toggle', (e) => { guideOpen = e.target.open; localStorage.setItem(GUIDE_KEY, guideOpen ? '1' : '0'); });
+    outlet.querySelector('[data-intro]')?.addEventListener('toggle', (e) => {
+      introOpen = e.target.open;
+      localStorage.setItem(INTRO_KEY, introOpen ? '1' : '0');
+      const hint = e.target.querySelector('.cand-intro-hint');
+      if (hint) hint.textContent = introOpen ? '접기' : '펼치기';
+    });
     fitNotes(outlet);
   }
 
@@ -170,12 +177,24 @@ export function candidatesView(_params, outlet) {
       }).join('')}`;
   }
 
-  function topicHeadHtml(topic, tally) {
+  // 주제 머리(질문·맡는 일·연결·링크)와 "이 화면에서 하는 일"을 한 덩어리로 접고 편다. 접으면 제목 줄만 남는다.
+  function introHtml(topic, tally) {
+    const title = topic
+      ? `<span class="tag mono">${esc(topic.code)}</span><strong>${esc(topic.title)}</strong>
+          <span class="small muted">검토 전 ${tally.pending} · 넣음 ${tally.accepted} · 제외 ${tally.rejected}</span>`
+      : '<strong>모든 주제의 후보</strong><span class="small muted">왼쪽에서 주제를 고르면 그 주제의 질문과 함께 봅니다.</span>';
+    return `
+      <details class="cand-intro" ${introOpen ? 'open' : ''} data-intro>
+        <summary class="detail-kind" title="눌러서 접거나 펼칩니다">${title}<span class="small muted cand-intro-hint">${introOpen ? '접기' : '펼치기'}</span></summary>
+        ${topic ? topicHeadHtml(topic) : ''}
+        ${guideHtml()}
+      </details>`;
+  }
+
+  function topicHeadHtml(topic) {
     const qLabel = QUESTION_LABEL[topic.group] ?? '확인할 질문';
     return `
       <div class="cand-topic-head">
-        <div class="detail-kind"><span class="tag mono">${esc(topic.code)}</span><strong>${esc(topic.title)}</strong>
-          <span class="small muted">검토 전 ${tally.pending} · 넣음 ${tally.accepted} · 제외 ${tally.rejected}</span></div>
         <dl class="topic-dl">
           ${topic.question ? `<dt>${esc(qLabel)}</dt><dd>${esc(topic.question)}</dd>` : ''}
           ${topic.role ? `<dt>${esc(topic.group === 'M' ? '쓰는 곳' : '맡는 일')}</dt><dd>${esc(topic.role)}</dd>` : ''}
@@ -183,10 +202,6 @@ export function candidatesView(_params, outlet) {
         </dl>
         <p class="small topic-links"><a href="#/papers?topic=${encodeURIComponent(topic.code)}">이 주제의 논문 보기 →</a> · <a href="#/claims?topic=${encodeURIComponent(topic.code)}">이 주제의 주장 →</a> · <a href="#/search?topic=${encodeURIComponent(topic.code)}">이 주제로 AI 찾기 →</a></p>
       </div>`;
-  }
-
-  function allHeadHtml() {
-    return `<div class="cand-topic-head"><div class="detail-kind"><strong>모든 주제의 후보</strong><span class="small muted">왼쪽에서 주제를 고르면 그 주제의 질문과 함께 봅니다.</span></div></div>`;
   }
 
   function guideHtml() {
