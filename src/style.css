@@ -747,6 +747,7 @@ main.outlet.fill { max-width: none; padding: 0; height: calc(100vh - var(--topba
 .fit-text { color: var(--ink); }
 .cand-card .cand-actions { margin-top: var(--space-2); }
 .cand-card .cand-actions button.small { min-height: 34px; }
+.cand-more { display: flex; justify-content: center; padding: var(--space-3) 0; }
 .cand-note-box { margin-top: var(--space-2); border-top: 1px dashed var(--line-2); padding-top: var(--space-2); }
 .cand-note-box > summary { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
 .cand-note-box > summary::before { content: "▸"; color: var(--muted); }

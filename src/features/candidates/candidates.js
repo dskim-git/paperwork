@@ -58,6 +58,12 @@ export function candidatesView(_params, outlet) {
   let adding = false;
   // 펼쳐 둔 메모(후보 id). 저장하면 다시 그려지므로 여기에 둬야 펼친 채로 남는다.
   const openNotes = new Set();
+  // 카드는 한 번에 PAGE편씩만 그린다. 735편을 한꺼번에 그리면 탭을 열 때 한참 멈춘다.
+  // 아래 끝(더 보기)이 보이면 다음 묶음을 이어 붙인다. 고르는 조건이 바뀌면 처음 묶음으로 돌아간다.
+  const PAGE = 30;
+  let shown = PAGE;
+  let moreObserver = null;
+  let drawFrame = 0;
   let stopPickers = null;
   let doiController = null;
 
@@ -111,9 +117,7 @@ export function candidatesView(_params, outlet) {
             <button type="button" class="small detail-back" data-action="back">← 주제 목록</button>
             ${introHtml(topic, scopeTally)}
             ${filtersHtml(list.length)}
-            ${list.length === 0
-              ? `<p class="empty">${emptyText()}</p>`
-              : `<ul class="cand-cards">${list.map((c) => cardHtml(c, topicsByCode, papersById)).join('')}</ul>`}
+            <div class="cand-results">${resultsHtml(list, topicsByCode, papersById)}</div>
             ${addFormHtml(topics)}
           </div>
         </div>
@@ -135,6 +139,65 @@ export function candidatesView(_params, outlet) {
       if (hint) hint.textContent = introOpen ? '접기' : '펼치기';
     });
     fitNotes(outlet);
+    watchMore();
+  }
+
+  function moreHtml(total) {
+    if (total <= shown) return '';
+    return `<div class="cand-more"><button type="button" class="small" data-action="more">더 보기 · ${shown} / ${total}편</button></div>`;
+  }
+
+  function resultsHtml(list, topicsByCode, papersById) {
+    if (list.length === 0) return `<p class="empty">${emptyText()}</p>`;
+    return `<ul class="cand-cards">${list.slice(0, shown).map((c) => cardHtml(c, topicsByCode, papersById)).join('')}</ul>${moreHtml(list.length)}`;
+  }
+
+  // 카드 목록만 다시 그린다(찾는 글자를 칠 때). 입력 초점을 잃지 않게.
+  function drawResults() {
+    const { topicsByCode, papersById, candidates } = ctx();
+    const list = selectCandidates(candidates, filter, papersById);
+    const box = outlet.querySelector('.cand-results');
+    const n = outlet.querySelector('.cand-n');
+    if (n) n.textContent = `${list.length}편`;
+    if (!box) { draw(); return; }
+    box.innerHTML = resultsHtml(list, topicsByCode, papersById);
+    fitNotes(box);
+    watchMore();
+  }
+
+  // 다음 묶음을 목록 끝에 이어 붙인다. 이미 그린 카드는 건드리지 않는다(적던 메모, 펼친 것 그대로).
+  function showMore() {
+    const { topicsByCode, papersById, candidates } = ctx();
+    const list = selectCandidates(candidates, filter, papersById);
+    const ul = outlet.querySelector('.cand-cards');
+    if (!ul || shown >= list.length) return;
+    const next = list.slice(shown, shown + PAGE);
+    shown += next.length;
+    ul.insertAdjacentHTML('beforeend', next.map((c) => cardHtml(c, topicsByCode, papersById)).join(''));
+    outlet.querySelector('.cand-more')?.remove();
+    ul.insertAdjacentHTML('afterend', moreHtml(list.length));
+    watchMore();
+  }
+
+  function watchMore() {
+    moreObserver?.disconnect();
+    const more = outlet.querySelector('.cand-more');
+    if (!more || typeof IntersectionObserver === 'undefined') return;
+    moreObserver = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) showMore();
+    }, { rootMargin: '600px 0px' });
+    moreObserver.observe(more);
+  }
+
+  // 자료가 바뀔 때(처음 불러올 때는 컬렉션마다 한 번씩) 여러 번 오는 알림을 한 번 그리기로 모은다.
+  function scheduleDraw() {
+    if (drawFrame) return;
+    drawFrame = requestAnimationFrame(() => {
+      drawFrame = 0;
+      if (adding) return;
+      if (outlet.querySelector('.cand-note:focus, #cand-filters input:focus')) return;
+      draw();
+    });
   }
 
   // 메모 칸은 적은 만큼 늘어나 글이 다 보이게 한다(field-sizing을 못 쓰는 브라우저용).
@@ -407,23 +470,18 @@ export function candidatesView(_params, outlet) {
 
   // ── 귀 ──────────────────────────────────────────────────────────────────
   const cleanups = [];
-  cleanups.push(delegate(outlet, 'click', '[data-topic]', (_e, b) => { filter.topic = b.dataset.topic; mobileView = 'detail'; draw(); }));
+  cleanups.push(delegate(outlet, 'click', '[data-topic]', (_e, b) => { filter.topic = b.dataset.topic; shown = PAGE; mobileView = 'detail'; draw(); outlet.querySelector('.claims-detail')?.scrollTo(0, 0); }));
+  cleanups.push(delegate(outlet, 'click', '[data-action="more"]', () => showMore()));
   cleanups.push(delegate(outlet, 'click', '[data-action="back"]', () => { mobileView = 'list'; draw(); }));
-  cleanups.push(delegate(outlet, 'click', '.cand-tiles [data-status]', (_e, b) => { filter.status = b.dataset.status; filter.multi = false; draw(); }));
-  cleanups.push(delegate(outlet, 'click', '.cand-tiles [data-multi]', () => { filter.multi = !filter.multi; if (filter.multi) filter.status = ''; draw(); }));
+  cleanups.push(delegate(outlet, 'click', '.cand-tiles [data-status]', (_e, b) => { filter.status = b.dataset.status; filter.multi = false; shown = PAGE; draw(); }));
+  cleanups.push(delegate(outlet, 'click', '.cand-tiles [data-multi]', () => { filter.multi = !filter.multi; if (filter.multi) filter.status = ''; shown = PAGE; draw(); }));
   cleanups.push(delegate(outlet, 'input', '#cand-filters', (_e, form) => {
     const data = new FormData(form);
     filter.q = String(data.get('q') ?? '');
     filter.origin = String(data.get('origin') ?? '');
     filter.sort = String(data.get('sort') ?? 'relevance');
-    // 글자를 칠 때는 카드 목록만 다시 그린다. 입력 초점을 잃지 않게.
-    const { topicsByCode, papersById, candidates } = ctx();
-    const list = selectCandidates(candidates, filter, papersById);
-    const ul = outlet.querySelector('.cand-cards');
-    const n = outlet.querySelector('.cand-n');
-    if (n) n.textContent = `${list.length}편`;
-    if (ul) { ul.innerHTML = list.map((c) => cardHtml(c, topicsByCode, papersById)).join(''); fitNotes(ul); }
-    else if (list.length) draw();
+    shown = PAGE;
+    drawResults();
   }));
   cleanups.push(delegate(outlet, 'submit', '#cand-filters', (e) => e.preventDefault()));
   cleanups.push(delegate(outlet, 'click', '[data-accept]', (_e, b) => {
@@ -466,16 +524,14 @@ export function candidatesView(_params, outlet) {
   cleanups.push(delegate(outlet, 'click', '[data-action="add-cancel"]', () => { adding = false; draw(); }));
   cleanups.push(delegate(outlet, 'click', '[data-action="doi"]', (_e, b) => fillFromDoi(b.closest('form'))));
   cleanups.push(delegate(outlet, 'submit', '#cand-add-form', (e, form) => { e.preventDefault(); submitAdd(form); }));
-  cleanups.push(store.subscribe(() => {
-    // 직접 적기 폼이 열려 있거나 메모 칸에 초점이 있으면 미룬다. 적던 것이 사라지지 않게.
-    if (adding) return;
-    if (outlet.querySelector('.cand-note:focus, #cand-filters input:focus')) return;
-    draw();
-  }));
+  // 직접 적기 폼이 열려 있거나 메모 칸에 초점이 있으면 미룬다(scheduleDraw 안). 적던 것이 사라지지 않게.
+  cleanups.push(store.subscribe(scheduleDraw));
 
   draw();
   return () => {
     outlet.classList.remove('fill');
+    moreObserver?.disconnect();
+    if (drawFrame) cancelAnimationFrame(drawFrame);
     doiController?.abort();
     stopPickers?.();
     for (const fn of cleanups) fn();
