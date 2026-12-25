@@ -40,7 +40,10 @@ function vercelApiDev() {
             body: hasBody ? Readable.toWeb(req) : undefined,
             duplex: 'half',
           });
-          const response = await mod.default(request);
+          // Vercel의 웹 표준 꼴: export default { fetch }. 예전 꼴(함수 하나)도 받아 둔다.
+          const fetchHandler = typeof mod.default === 'function' ? mod.default : mod.default?.fetch?.bind(mod.default);
+          if (!fetchHandler) throw new Error(`api/${match[1]}.js가 fetch 함수를 내보내지 않습니다.`);
+          const response = await fetchHandler(request);
           res.statusCode = response.status;
           response.headers.forEach((value, key) => res.setHeader(key, value));
           res.flushHeaders?.();

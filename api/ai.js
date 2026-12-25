@@ -60,7 +60,7 @@ async function requireOwner(request) {
   return payload;
 }
 
-export default async function handler(request) {
+async function handler(request) {
   if (request.method !== 'POST') return json(405, { error: 'POST만 받습니다.' });
 
   try {
@@ -184,3 +184,10 @@ export default async function handler(request) {
     },
   });
 }
+
+/*
+  Vercel은 `export default function (request)`를 옛 Node 방식 (req, res)로 읽어, 돌려준 Response를 쓰지 않고
+  res.end()를 기다리다 시간 제한에 504로 끊는다(2026-12-25 확인: 배포본의 /api/ai가 어떤 요청에도 답하지 않았다).
+  웹 표준 방식은 fetch를 가진 객체를 내보내는 것이다. 로컬 개발 서버(vite.config.js)도 같은 fetch를 부른다.
+*/
+export default { fetch: handler };
