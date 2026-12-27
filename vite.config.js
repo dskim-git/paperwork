@@ -62,4 +62,19 @@ function vercelApiDev() {
 
 export default defineConfig({
   plugins: [vercelApiDev()],
+  build: {
+    /*
+      라이브러리(Firebase, pdf.js)는 앱 코드와 다른 덩어리로 낸다(2026-12-28 최적화).
+      앱은 자주 배포하는데 라이브러리는 거의 안 바뀐다. 한 덩어리면 한 줄 고쳐 배포해도 1.3 MB를 다시 받지만,
+      나누면 바뀐 앱 덩어리만 받고 라이브러리는 브라우저 캐시에서 쓴다. pdf.js는 동적 import라 PDF를 열 때만 받는다.
+    */
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'firebase', test: /node_modules[\\/](@firebase|firebase)[\\/]/ }],
+        },
+      },
+    },
+    chunkSizeWarningLimit: 1300, // candidates 씨앗 JSON 덩어리(1.2 MB, 처음 한 번만 받음)가 경고를 내지 않게
+  },
 });

@@ -127,13 +127,19 @@ async function enter(user) {
       씨앗이 들어가면 구독이 바뀐 것을 받아 화면이 저절로 다시 그려진다.
     */
     await waitForStore();
-    await seedIfNeeded();
-    await loadAiSettings(); // 기능별 모델(11.3절). 못 읽으면 기본값
   } catch (error) {
     showStoreError(error);
     return;
   }
   showShell(user);
+  /*
+    씨앗 확인과 AI 설정은 서버에 한 번씩 다녀온다. 첫 화면을 그 둘이 끝날 때까지 세우지 않는다(2026-12-28 최적화).
+    씨앗이 들어가면 구독이 바뀐 것을 받아 화면이 저절로 다시 그려지고, AI 설정은 요청을 보낼 때 읽으므로 늦어도 된다.
+  */
+  Promise.all([
+    seedIfNeeded().catch((error) => console.error('씨앗을 넣지 못했습니다', error)),
+    loadAiSettings(),
+  ]);
 }
 
 function boot() {

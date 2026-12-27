@@ -5,9 +5,7 @@
  * 글자 층이 없는 스캔본은 빈 글자만 나온다. 그때는 부르는 쪽이 "요약할 수 없다"고 알린다.
  */
 
-import * as pdfjs from 'pdfjs-dist';
-
-pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+import { loadPdfjs } from './pdfjs-loader.js'; // pdf.js는 처음 쓸 때 받는다(첫 번들을 가볍게)
 
 /**
  * @param {ArrayBuffer|Uint8Array} bytes
@@ -16,6 +14,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.m
  */
 export async function extractPdfText(bytes, { maxPages = 80, onPage } = {}) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const pdfjs = await loadPdfjs();
   const task = pdfjs.getDocument({ data });
   const pdf = await task.promise;
   try {
@@ -56,6 +55,7 @@ const REFERENCE_HEADING = /^\s*(references?|reference list|bibliography|literatu
  */
 export async function extractReferenceSection(bytes, { maxChars = 40_000, lookBack = 40 } = {}) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const pdfjs = await loadPdfjs();
   const task = pdfjs.getDocument({ data });
   const pdf = await task.promise;
   try {

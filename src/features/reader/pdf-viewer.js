@@ -11,11 +11,8 @@
  * 배율을 바꾸면 보이는 쪽만 다시 그린다.
  */
 
-import * as pdfjs from 'pdfjs-dist';
-
 import './text-layer.css';
-
-pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+import { loadPdfjs } from './pdfjs-loader.js'; // pdf.js는 PDF를 처음 열 때 받는다(첫 번들을 가볍게)
 
 export const MIN_SCALE = 0.5;
 export const MAX_SCALE = 4;
@@ -27,6 +24,7 @@ export function createPdfViewer(scrollEl, { onPageChange, onScaleChange } = {}) 
   pagesEl.className = 'pdf-pages';
   scrollEl.appendChild(pagesEl);
 
+  let pdfjs = null; // load()에서 불러온다. render()의 TextLayer가 쓴다
   let pdf = null;
   let task = null; // pdfjs-dist 6: destroy()는 문서가 아니라 이 읽기 작업에 있다
   let scale = 1;
@@ -46,6 +44,8 @@ export function createPdfViewer(scrollEl, { onPageChange, onScaleChange } = {}) 
 
   async function load(data, { page = 1, scale: initialScale = null } = {}) {
     clear();
+    pdfjs ??= await loadPdfjs();
+    if (destroyed) return;
     task = pdfjs.getDocument({ data });
     pdf = await task.promise;
     if (destroyed) return;

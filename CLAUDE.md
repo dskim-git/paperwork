@@ -31,6 +31,7 @@ Vanilla JavaScript + Vite 프로젝트입니다. 컴퓨터에서는 로컬(`loca
 | `npm run preview` | 빌드 결과 미리보기 |
 
 - `vite.config.js`는 최소한으로 둡니다. 진입점은 기본값인 루트의 `index.html`, 빌드 출력 폴더는 기본값인 `dist`를 쓰므로 따로 지정하지 않습니다.
+  - 예외로 `build`에 덩어리 나누기 하나만 둡니다(2026-12-28): Firebase는 `firebase` 덩어리로 따로 내고(배포마다 다시 받지 않게), pdf.js는 `src/features/reader/pdfjs-loader.js`의 동적 import로만 불러 PDF를 열 때 받습니다. 새 코드에서 `pdfjs-dist`를 정적으로 import하지 않습니다.
 - `dist/`는 빌드 산출물이며 `.gitignore`에 포함되어 있습니다.
 
 ## Vercel 배포
