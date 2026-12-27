@@ -246,6 +246,7 @@ tr.topic-detail > td { background: #fafbfc; padding-top: 0; padding-bottom: var(
 .fill-bar { display: inline-flex; gap: 2px; vertical-align: middle; margin-left: var(--space-1); }
 .fill-bar i { width: 6px; height: 10px; border-radius: 2px; background: var(--line); }
 .fill-bar i.on { background: var(--ok); }
+.paper-meta .ai-mark { color: var(--link); font-size: var(--text-xs); font-weight: 600; }
 
 /* ── 논문 편집 ───────────────────────────────────────────────────────────── */
 .cite-card { padding: var(--space-5); }

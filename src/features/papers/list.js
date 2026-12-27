@@ -170,6 +170,7 @@ function paperRow(p) {
         ${codes ? `<span class="codes">${esc(codes)}</span>` : `<span class="tag warn">주제 없음</span>`}
         ${p.role ? `<span class="dot">${esc(p.role)}</span>` : `<span class="tag warn">맡는 일 없음</span>`}
         <span class="dot muted">기록 ${filled}/${RECORD_FIELDS.length}${fillBar(filled)}</span>
+        ${store.byId('prereads', p.id) ? `<span class="dot ai-mark" title="AI 미리 읽기 결과가 있습니다. 논문 화면과 읽기 작업대의 기록 칸에서 'AI 의견'으로 봅니다">✦ AI 의견 있음</span>` : ''}
       </div>
     </li>`;
 }
