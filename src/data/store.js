@@ -27,6 +27,7 @@ export const COLLECTIONS = [
   'sections',
   'papers',
   'paperFiles',
+  'prereads', // AI 미리 읽기 결과. 논문마다 하나(id = paperId). 2026-12-28
   'notes',
   'claims',
   'evidence',

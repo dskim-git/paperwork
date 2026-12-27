@@ -9,7 +9,8 @@
  *   2. PDF — 폼 밖에 둔다(파일 입력이 폼의 값에 섞이지 않게). 빨리 열어 읽는 것이 이 앱의 중심이라 위에 있다.
  *      그 아래 AI 미리 읽기(ai-preread.js). 폼 밖에 있지만 getField/setField로 폼의 칸을 읽고 채운다.
  *   3. 서지 — 제목이 있으면 접혀 있고 요약 한 줄만 보인다.
- *   4. 기록 — 늘 펼쳐져 있다. 긴 목록(주제 번호, 이어지는 곳)은 고른 것만 칩으로 보이고 누르면 펼친다.
+ *   4. 기록 — 늘 펼쳐져 있다. 맨 위에 "AI가 읽기 전에 본 것"(읽기 전에·특히 볼 곳·주의), 칸마다 이름표 옆에 "AI 의견"
+ *      단추가 있어 누르면 그 칸 아래에 AI 미리 읽기가 그 칸에 대해 쓴 글이 펼쳐진다(ai-opinion.js, 2026-12-28). 긴 목록(주제 번호, 이어지는 곳)은 고른 것만 칩으로 보이고 누르면 펼친다.
  *      주제 번호 아래에는 고른 주제마다 "이 주제에서 이 논문이 하는 일" 한 줄(topicNotes)이 있다. 후보에서 넣으면
  *      거기 적힌 "왜 이 주제에"가 들어오고, 읽기 작업대의 "이 논문에서 볼 것"에 그대로 보인다(2026-12-19).
  *   5. 참고문헌을 손으로 고쳐 쓰기(접힘)
@@ -31,6 +32,7 @@ import { ANCHOR_KINDS } from '../../data/seed/anchors.js';
 import * as store from '../../data/store.js';
 import { delegate, esc, render } from '../../ui/dom.js';
 import { bindPickers, pickerHtml, revealField } from '../../ui/picker.js';
+import { bindOpinions, opinionBoxHtml, opinionButtonHtml, opinionExtrasHtml } from './ai-opinion.js';
 import { aiPrereadPanel } from './ai-preread.js';
 import { bindDoiFill, doiFillHtml } from './doi-fill.js';
 import { filesPanel } from './files-panel.js';
@@ -139,7 +141,7 @@ export function paperEditorView(params, outlet) {
             <details class="plain">
               <summary class="muted small">초록, 키워드</summary>
               <div class="field" style="margin-top: var(--space-3)"><label for="f-abstract">초록</label><textarea id="f-abstract" name="abstract" rows="5">${esc(paper.abstract)}</textarea></div>
-              <div class="field"><label for="f-keywords">키워드</label><input id="f-keywords" name="keywords" value="${esc(paper.keywords)}" /></div>
+              <div class="field"><label for="f-keywords">키워드${opinionButtonHtml('keywords')}</label><input id="f-keywords" name="keywords" value="${esc(paper.keywords)}" />${opinionBoxHtml('keywords')}</div>
             </details>
           </div>
         </details>
@@ -150,6 +152,8 @@ export function paperEditorView(params, outlet) {
             <span class="section-summary">읽으며 채우는 아홉 항목</span>
           </div>
           <div class="section-body">
+            ${opinionExtrasHtml()}
+
             <div class="field">
               <span class="label">확인 상태 <span class="muted">앞으로만 간다</span></span>
               <div class="segmented" role="radiogroup">
@@ -159,25 +163,28 @@ export function paperEditorView(params, outlet) {
             </div>
 
             <div class="field">
-              <span class="label">주제 번호 <span class="muted">여러 개 가능</span></span>
+              <span class="label">주제 번호 <span class="muted">여러 개 가능</span>${opinionButtonHtml('topicCodes')}</span>
               ${pickerHtml({ name: 'topicCodes', groups: topicGroups, selected: paper.topicCodes, addLabel: '주제 고르기', emptyText: '아직 주제가 없습니다' })}
+              ${opinionBoxHtml('topicCodes')}
               <div class="topic-notes" id="topic-notes"></div>
             </div>
 
             <div class="grid-2">
               <div class="field">
-                <label for="f-role">맡는 일 <span class="muted">이 문헌이 내 논문에서 하는 일 하나</span></label>
+                <label for="f-role">맡는 일 <span class="muted">이 문헌이 내 논문에서 하는 일 하나</span>${opinionButtonHtml('role')}</label>
                 <select id="f-role" name="role">
                   <option value="">아직 정하지 않음</option>
                   ${PAPER_ROLES.map((r) => `<option value="${esc(r)}" ${paper.role === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}
                 </select>
+                ${opinionBoxHtml('role')}
               </div>
               <div class="field">
-                <label for="f-relation">내 연구와의 관계</label>
+                <label for="f-relation">내 연구와의 관계${opinionButtonHtml('relation')}</label>
                 <select id="f-relation" name="relation">
                   <option value="">아직 정하지 않음</option>
                   ${RELATIONS.map((r) => `<option value="${r.value}" ${paper.relation === r.value ? 'selected' : ''}>${r.label}</option>`).join('')}
                 </select>
+                ${opinionBoxHtml('relation')}
               </div>
             </div>
             <div class="field">
@@ -187,15 +194,16 @@ export function paperEditorView(params, outlet) {
 
             <hr class="form-divider" />
 
-            <div class="field"><label for="f-overview">연구 개요 <span class="muted">대상(학교급, 인원), 과제, 설계, 측정</span></label><textarea id="f-overview" name="overview" rows="3">${esc(paper.overview)}</textarea></div>
-            <div class="field"><label for="f-keyFindings">핵심 결과 <span class="muted">한두 문장과 쪽 번호. 직접 인용은 읽기 작업대에서 기록으로</span></label><textarea id="f-keyFindings" name="keyFindings" rows="4">${esc(paper.keyFindings)}</textarea></div>
-            <div class="field"><label for="f-limitations">한계 <span class="muted">내 연구가 메울 수 있는 빈 곳</span></label><textarea id="f-limitations" name="limitations" rows="3">${esc(paper.limitations)}</textarea></div>
+            <div class="field"><label for="f-overview">연구 개요 <span class="muted">대상(학교급, 인원), 과제, 설계, 측정</span>${opinionButtonHtml('overview')}</label><textarea id="f-overview" name="overview" rows="3">${esc(paper.overview)}</textarea>${opinionBoxHtml('overview')}</div>
+            <div class="field"><label for="f-keyFindings">핵심 결과 <span class="muted">한두 문장과 쪽 번호. 직접 인용은 읽기 작업대에서 기록으로</span>${opinionButtonHtml('keyFindings')}</label><textarea id="f-keyFindings" name="keyFindings" rows="4">${esc(paper.keyFindings)}</textarea>${opinionBoxHtml('keyFindings')}</div>
+            <div class="field"><label for="f-limitations">한계 <span class="muted">내 연구가 메울 수 있는 빈 곳</span>${opinionButtonHtml('limitations')}</label><textarea id="f-limitations" name="limitations" rows="3">${esc(paper.limitations)}</textarea>${opinionBoxHtml('limitations')}</div>
 
             <hr class="form-divider" />
 
             <div class="field">
-              <span class="label">이어지는 곳 <span class="muted">수업 단계, 설계 원리, 연구 문제</span></span>
+              <span class="label">이어지는 곳 <span class="muted">수업 단계, 설계 원리, 연구 문제</span>${opinionButtonHtml('anchorIds')}</span>
               ${pickerHtml({ name: 'anchorIds', groups: anchorGroups, selected: paper.anchorIds, addLabel: '이어지는 곳 고르기', emptyText: '아직 이어진 곳이 없습니다' })}
+              ${opinionBoxHtml('anchorIds')}
             </div>
 
             <div class="field"><label for="f-memo">메모 <span class="muted">출발점으로 삼은 까닭, 확인할 것</span></label><textarea id="f-memo" name="memo" rows="3">${esc(paper.memo)}</textarea></div>
@@ -314,6 +322,7 @@ export function paperEditorView(params, outlet) {
       await Promise.all([
         ...notes.map((n) => store.remove('notes', n.id)),
         ...evidence.map((e) => store.remove('evidence', e.id)),
+        ...(store.byId('prereads', paper.id) ? [store.remove('prereads', paper.id)] : []),
         store.remove('papers', paper.id),
       ]);
       location.hash = '#/papers';
@@ -349,5 +358,19 @@ export function paperEditorView(params, outlet) {
   const aiHost = outlet.querySelector('#ai-host');
   const stopAi = aiHost ? aiPrereadPanel(aiHost, paper, { getField, setField }) : null;
   const stopDoi = bindDoiFill(form, { getField, setField }); // DOI로 서지 채우기(Crossref·DataCite). 새 논문에서도 된다
-  return () => { stopFiles?.(); stopAi?.(); stopDoi(); stopPickers(); stopJump(); };
+  // 기록 칸마다 "AI 의견". "이 칸에 넣기"는 미리 읽기 패널의 넣기와 같은 길로 폼에만 넣는다(저장은 사람이).
+  const applyOpinion = (key) => {
+    const r = store.byId('prereads', paper.id)?.data;
+    if (!r) return;
+    const map = {
+      topicCodes: () => setField('topicCodes', [...new Set([...(getField('topicCodes') ?? []), ...(r.topicSuggestions ?? []).map((t) => t.code)])]),
+      anchorIds: () => setField('anchorIds', [...new Set([...(getField('anchorIds') ?? []), ...(r.anchorSuggestions ?? []).map((a) => a.code)])]),
+      role: () => setField('role', r.roleSuggestion ?? ''),
+      relation: () => { setField('relation', r.relationSuggestion?.value ?? ''); if (r.relationSuggestion?.note && !getField('relationNote')) setField('relationNote', r.relationSuggestion.note); },
+    };
+    if (map[key]) map[key]();
+    else setField(key, r[key] ?? '');
+  };
+  const stopOpinions = bindOpinions(form, paper.id, { onApply: applyOpinion, prereadHref: '#ai-host' });
+  return () => { stopFiles?.(); stopAi?.(); stopDoi(); stopPickers(); stopJump(); stopOpinions(); };
 }

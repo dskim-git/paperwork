@@ -27,6 +27,7 @@ import {
 } from '../../lib/pdf-locator.js';
 import { delegate, esc, render } from '../../ui/dom.js';
 import { evidenceFormHtml, readEvidenceForm, saveEvidence } from '../claims/evidence.js';
+import { bindOpinions, opinionBoxHtml, opinionButtonHtml, opinionExtrasHtml } from '../papers/ai-opinion.js';
 import { createReferenceFinder } from './ai-reference.js';
 import { extractReferenceSection } from './pdf-text.js';
 import { createPdfViewer, MAX_SCALE, MIN_SCALE } from './pdf-viewer.js';
@@ -494,11 +495,12 @@ export function readerView(params, outlet) {
     const p = store.byId('papers', paper.id) ?? paper;
     render(panels.paper, `
       <form id="paper-quick" class="note-form">
+        ${opinionExtrasHtml({ compact: true })}
         <div class="field"><label>확인 상태</label>
           <select name="status">${PAPER_STATUSES.map((s) => `<option value="${s.value}" ${p.status === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}</select></div>
-        <div class="field"><label>연구 개요</label><textarea name="overview" rows="3">${esc(p.overview)}</textarea></div>
-        <div class="field"><label>핵심 결과</label><textarea name="keyFindings" rows="4">${esc(p.keyFindings)}</textarea></div>
-        <div class="field"><label>한계</label><textarea name="limitations" rows="3">${esc(p.limitations)}</textarea></div>
+        <div class="field"><label>연구 개요${opinionButtonHtml('overview')}</label><textarea name="overview" rows="3">${esc(p.overview)}</textarea>${opinionBoxHtml('overview')}</div>
+        <div class="field"><label>핵심 결과${opinionButtonHtml('keyFindings')}</label><textarea name="keyFindings" rows="4">${esc(p.keyFindings)}</textarea>${opinionBoxHtml('keyFindings')}</div>
+        <div class="field"><label>한계${opinionButtonHtml('limitations')}</label><textarea name="limitations" rows="3">${esc(p.limitations)}</textarea>${opinionBoxHtml('limitations')}</div>
         <div class="field"><label>메모</label><textarea name="memo" rows="3">${esc(p.memo)}</textarea></div>
         <div class="form-actions compact">
           <button type="submit" class="primary">저장</button>
@@ -525,6 +527,17 @@ export function readerView(params, outlet) {
   drawNotePanel();
   drawNotesPanel();
   drawPaperPanel();
+  // 논문 탭의 "AI 의견": 미리 읽기가 그 칸에 쓴 글을 칸 아래에 펼친다. "이 칸에 넣기"는 칸에만 넣고 저장은 사람이 누른다.
+  cleanups.push(bindOpinions(panels.paper, paper.id, {
+    prereadHref: `#/papers/${paper.id}`,
+    onApply: (key, text) => {
+      const el = panels.paper.querySelector(`#paper-quick [name="${key}"]`);
+      if (!el) return;
+      el.value = text;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.focus();
+    },
+  }));
   drawFocus();
   cleanups.push(store.subscribe(() => { if (!linking) drawNotesPanel(); drawFocus(); })); // 잇는 폼이 열려 있으면 적던 것이 사라지지 않게 미룬다
 

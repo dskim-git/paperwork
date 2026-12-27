@@ -94,10 +94,11 @@ export function settingsView(_params, outlet) {
     const notes = store.where('notes', (n) => ids.has(n.paperId));
     const evidence = store.where('evidence', (e) => ids.has(e.paperId));
     const files = store.where('paperFiles', (f) => ids.has(f.paperId));
+    const prereads = store.where('prereads', (r) => ids.has(r.paperId));
     const accepted = store.where('candidates', (c) => c.status === 'accepted' && ids.has(c.paperId));
     render(resetCard, `
       <h2>자료 정리 <span class="muted">논문 목록을 처음부터 다시 고를 때</span></h2>
-      <p class="small">논문 <strong>${papers.length}편</strong>과 거기 딸린 기록 ${notes.length}개, 근거 ${evidence.length}개, PDF 연결 ${files.length}개를 지웁니다.
+      <p class="small">논문 <strong>${papers.length}편</strong>과 거기 딸린 기록 ${notes.length}개, 근거 ${evidence.length}개, PDF 연결 ${files.length}개, AI 미리 읽기 ${prereads.length}개를 지웁니다.
         주제, 주장(질문), 후보, 검색 기록은 남습니다. 드라이브의 PDF 파일도 남으며, 논문을 다시 넣은 뒤 "드라이브에서 고르기"로 다시 붙일 수 있습니다.
         ${accepted.length ? `후보 가운데 "넣음"이던 ${accepted.length}편은 "검토 전"으로 돌아갑니다.` : ''}</p>
       <p class="small muted">되돌릴 수 없습니다. 먼저 <a href="#/export">내보내기</a>에서 전체 자료 백업(JSON)을 받아 두세요.</p>
@@ -123,6 +124,7 @@ export function settingsView(_params, outlet) {
       ...store.where('notes', (n) => ids.has(n.paperId)).map((n) => ({ collection: 'notes', id: n.id })),
       ...store.where('evidence', (e) => ids.has(e.paperId)).map((e) => ({ collection: 'evidence', id: e.id })),
       ...store.where('paperFiles', (f) => ids.has(f.paperId)).map((f) => ({ collection: 'paperFiles', id: f.id })),
+      ...store.where('prereads', (r) => ids.has(r.paperId)).map((r) => ({ collection: 'prereads', id: r.id })),
       ...papers.map((p) => ({ collection: 'papers', id: p.id })),
     ];
     drawReset('지우는 중…');

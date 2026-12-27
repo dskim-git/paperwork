@@ -4,7 +4,9 @@
  * 원칙은 서지와 같다. **채우기만 하고 저장은 사람이 누른다.** 여기서 "넣기"를 눌러도 폼의 칸에
  * 들어갈 뿐이고, 저장 단추를 눌러야 Firestore에 간다. 제안 옆에 지금 값을 보여 주어 덮어쓸지 고르게 한다.
  *
- * 결과는 탭 세션에 논문별로 남겨 둔다(sessionStorage). 화면을 옮겼다 와도 다시 돌리지 않게.
+ * 미리 읽기 결과는 Firestore `prereads`에 논문마다 하나(id = paperId) 남는다(2026-12-28. 전에는 탭 세션에만 두어
+ * 새로 고치면 사라졌다). 읽기 전 초벌이라 바로 넣기보다, 논문을 읽으면서 기록 칸의 "AI 의견"으로 견주어 보는
+ * 쓰임이 본래다(ai-opinion.js). 서지만 채우기 결과는 전처럼 탭 세션에만 둔다(몇 센트짜리 추출이라 다시 돌리면 된다).
  *
  * 서지만 채우기는 따로 있다. 첫 3쪽만 보내 빠르고 싸다(몇 센트). PDF를 올리거나 고른 직후,
  * 제목이 비어 있거나 "(제목 확인 필요)"이면 저절로 돈다(files-panel.js가 보내는 paperwork:file-added).
@@ -15,6 +17,7 @@ import { NeedsConnect } from '../../data/drive.js';
 import { loadFileBytes } from '../../data/file-bytes.js';
 import { formatAuthorsInput } from '../../lib/authors.js';
 import { labelOf, PAPER_STATUSES, RELATIONS } from '../../data/papers.js';
+import { prereadCaption, prereadDoc } from '../../data/prereads.js';
 import * as store from '../../data/store.js';
 import { delegate, esc, render } from '../../ui/dom.js';
 import { extractPdfText } from '../reader/pdf-text.js';
@@ -54,7 +57,6 @@ function skeleton() {
 export function aiPrereadPanel(host, paper, formApi) {
   const state = {
     phase: 'idle', status: '', fileId: null, error: '', needsConnect: false,
-    result: loadSaved(paper.id, 'preread'),
     biblio: loadSaved(paper.id, 'biblio'),
     biblioPhase: 'idle', biblioError: '',
   };
@@ -63,6 +65,18 @@ export function aiPrereadPanel(host, paper, formApi) {
   let startedAt = 0;
 
   const files = () => store.where('paperFiles', (f) => f.paperId === paper.id).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  // 결과는 store(Firestore `prereads`)가 원본이다. 그리기마다 거기서 읽는다.
+  const saved = () => store.byId('prereads', paper.id);
+
+  // 예전 방식(탭 세션)으로 남아 있던 결과가 있으면 한 번 Firestore로 옮기고 지운다.
+  const legacy = loadSaved(paper.id, 'preread');
+  if (legacy?.data && !saved()) {
+    const fileName = store.byId('paperFiles', legacy.fileId)?.name ?? '';
+    store.save('prereads', prereadDoc(paper.id, legacy, { fileId: legacy.fileId ?? null, fileName, at: legacy.at ?? Date.now() }))
+      .then(() => saveResult(paper.id, null)).catch(() => {});
+  } else if (legacy) {
+    saveResult(paper.id, null);
+  }
 
   const currentText = (key) => {
     const v = formApi.getField(key);
@@ -98,8 +112,9 @@ export function aiPrereadPanel(host, paper, formApi) {
 
   const draw = () => {
     const list = files();
-    const r = state.result?.data;
-    const u = state.result?.usage;
+    const pre = saved();
+    const r = pre?.data;
+    const u = pre?.usage;
     const bb = state.biblio?.data;
 
     let body = '';
@@ -122,6 +137,7 @@ export function aiPrereadPanel(host, paper, formApi) {
           ${state.error ? `<span class="tag bad">${esc(state.error)}</span>` : ''}
           ${state.biblioError ? `<span class="tag bad">${esc(state.biblioError)}</span>` : ''}
           ${!r && !state.error && !state.biblioError ? `<span class="muted small">미리 읽기는 PDF 전체(한 편에 10~30센트), 서지만은 첫 3쪽(몇 센트).</span>` : ''}
+          ${r && !state.error ? `<span class="muted small">저장됨 · ${esc(prereadCaption(pre))}. 기록 칸의 <strong>AI 의견</strong>으로 언제든 다시 봅니다.</span>` : ''}
         </div>`;
     }
 
@@ -159,7 +175,7 @@ export function aiPrereadPanel(host, paper, formApi) {
             <div class="preread-grid" style="margin-top: var(--space-2)">${biblioRows(b, 'data-apply')}</div>
           </details>
 
-          <p class="small muted" style="margin: var(--space-3) 0 0">넣은 뒤에는 아래 <strong>저장</strong>을 눌러야 남습니다.${u ? ` · 이번 요청 입력 ${u.input + u.cache_read} · 출력 ${u.output} 토큰 · 약 $${estimateCost(u, state.result.model).toFixed(2)}` : ''}
+          <p class="small muted" style="margin: var(--space-3) 0 0">넣은 뒤에는 아래 <strong>저장</strong>을 눌러야 남습니다. 이 결과 자체는 이미 저장되어 있어 새로 고쳐도 남고, 기록 칸의 "AI 의견"에서도 보입니다.${u ? ` · 이번 요청 입력 ${(u.input ?? 0) + (u.cache_read ?? 0)} · 출력 ${u.output} 토큰 · 약 $${estimateCost(u, pre.model).toFixed(2)}` : ''}
             <button type="button" class="link small muted" data-action="discard">결과 지우기</button></p>
         </div>`;
     }
@@ -230,8 +246,7 @@ export function aiPrereadPanel(host, paper, formApi) {
       );
       stopTimer();
       if (!result.data) throw new AiError('결과가 비어 있습니다.');
-      state.result = { data: result.data, usage: result.usage, model: result.model, at: Date.now(), fileId: file.id };
-      saveResult(paper.id, state.result);
+      await store.save('prereads', prereadDoc(paper.id, result, { fileId: file.id, fileName: file.name }));
       setStatus('done', '');
     } catch (error) {
       stopTimer();
@@ -279,7 +294,7 @@ export function aiPrereadPanel(host, paper, formApi) {
   }
 
   const applyKey = (key) => {
-    const r = state.result?.data;
+    const r = saved()?.data;
     if (!r) return;
     const b = r.bibliography ?? {};
     if (BIBLIO_KEYS.includes(key)) { applyBiblio(b, key); return; }
@@ -300,7 +315,7 @@ export function aiPrereadPanel(host, paper, formApi) {
     delegate(host, 'click', '[data-action="start"]', () => start()),
     delegate(host, 'click', '[data-action="connect"]', () => start({ interactive: true })),
     delegate(host, 'click', '[data-action="cancel"]', () => controller?.abort()),
-    delegate(host, 'click', '[data-action="discard"]', () => { state.result = null; saveResult(paper.id, null); draw(); }),
+    delegate(host, 'click', '[data-action="discard"]', () => { store.remove('prereads', paper.id).catch((e) => { state.error = `지우지 못했습니다: ${e.message}`; draw(); }); }),
     delegate(host, 'click', '[data-apply]', (_e, b) => { applyKey(b.dataset.apply); draw(); }),
     delegate(host, 'click', '[data-apply-biblio]', (_e, b) => { applyBiblio(state.biblio?.data?.bibliography ?? {}, b.dataset.applyBiblio); draw(); }),
     delegate(host, 'click', '[data-action="biblio"]', () => runBiblio({ interactive: state.needsConnect })),
@@ -317,7 +332,7 @@ export function aiPrereadPanel(host, paper, formApi) {
       draw();
     }),
     delegate(host, 'click', '[data-action="fill-empty"]', () => {
-      const r = state.result?.data;
+      const r = saved()?.data;
       if (!r) return;
       const empty = (key) => { const v = formApi.getField(key); return Array.isArray(v) ? v.length === 0 : !v; };
       for (const key of ['topicCodes', 'role', 'relation', 'overview', 'keyFindings', 'limitations', 'anchorIds', 'keywords', 'title', 'authors', 'year', 'journal', 'volume', 'issue', 'pages', 'doi']) {
