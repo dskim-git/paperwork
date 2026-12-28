@@ -8,7 +8,128 @@
  *   - anchorIds: 논문 화면의 "이어지는 곳"에서 고른 축(stage-1, DP1, RQ2-1 …). 직접 이어진 것.
  *   - topicCodes: 주제 번호. 축 씨앗이 topicCodes로 가리키는 이론 주제(B)를 거쳐 간접으로 이어진 것.
  * 화면은 둘을 나눠 보인다. "직접 이어진 논문"과 "이론 주제의 논문"은 뜻이 다르기 때문이다.
+ *
+ * 2026-12-28: 선행연구(A) 주제도 지도에 놓는다. A는 설계 원리를 "받치는 이론"이 아니라 설계의 까닭이나
+ * 연구 문제를 해석하는 기준이므로, 열을 건너 원리·단계·연구 문제로 바로 이어지고 "이론" 수에는 넣지 않는다(TOPIC_LINKS).
  */
+
+/**
+ * 주제에서 축으로 가는 연결 가운데 축 씨앗(topicCodes)에 없는 것. 연구 청사진의 A 표 "본 연구와의 연결"과
+ * B-9 "DP1의 조건"을 옮겼다. 열쇠는 주제 번호, 값은 지도 카드의 열쇠('dp:DP1', 'stage:stage-2', 'rq:RQ3-1').
+ *
+ * 씨앗(Firestore)이 아니라 코드에 두는 까닭: 씨앗은 처음 한 번만 들어가 이미 있는 문서를 바꾸지 못하고,
+ * 주제와 축을 고치는 화면이 아직 없다. 그 화면이 생기면 자료로 옮긴다.
+ */
+export const TOPIC_LINKS = {
+  'A-1': ['dp:DP1', 'dp:DP2', 'dp:DP3', 'rq:RQ2'], // 순서, 옮겨 적기, 비교라는 조건을 설계하는 까닭. RQ2를 해석하는 기준
+  'A-2': ['dp:DP1'], // 사고선행 설계의 직접 근거
+  'A-3': ['rq:RQ3-1'], // AI 의존과 판단
+  'A-4': ['rq:RQ3'], // RQ3 전체
+  'A-5': ['stage:stage-2', 'rq:RQ2-2'], // 학생마다 받는 AI 증명의 질이 다르다. AI 증명을 같은 루브릭으로 채점하는 까닭
+  'A-6': ['stage:stage-3', 'rq:RQ2'], // 루브릭, 증명법 선택, 3단계 체크리스트
+  'A-7': ['rq:RQ1', 'rq:RQ2', 'rq:RQ3'], // 종합
+  'B-9': ['dp:DP1'], // DP1의 조건(선수지식이 있어야 사고 선행이 성립한다)
+};
+
+/** 설계 연구 문제 가운데 지도의 다른 열 전체가 답이 되는 둘: 설계 원리는 RQ1-1에, 원리가 구현된 단계는 RQ1-2에 답한다. */
+export const DESIGN_RQ = { principles: 'RQ1-1', realization: 'RQ1-2' };
+
+/** 지도에 놓이는 주제의 카드 열쇠. A는 'a:A-1', B는 'b:B-1'. 그 밖(I, M)은 지도에 없다. */
+export function topicKey(code) {
+  const group = String(code ?? '')[0];
+  return group === 'A' || group === 'B' ? `${group.toLowerCase()}:${code}` : null;
+}
+
+/** 이 카드(예: 'dp:DP1')로 이어지는 주제 번호. group('A' | 'B')을 주면 그 묶음만. */
+export function topicsInto(key, group, links = TOPIC_LINKS) {
+  return Object.entries(links)
+    .filter(([code, targets]) => targets.includes(key) && (!group || code[0] === group))
+    .map(([code]) => code);
+}
+
+/** 축이 기대는 이론(B) 주제: 씨앗의 topicCodes에 TOPIC_LINKS의 B 연결을 더한 것. */
+export function theoryCodesOf(anchor, links = TOPIC_LINKS) {
+  return [...new Set([...(anchor.topicCodes ?? []), ...topicsInto(`${anchor.kind}:${anchor.code}`, 'B', links)])];
+}
+
+/**
+ * 지도의 연결. [왼쪽 카드, 오른쪽 카드]의 목록이며 양 끝이 모두 있는 것만 낸다.
+ *   이론(B) → 설계 원리(씨앗 topicCodes, B-9)   설계 원리 → 수업 단계(dpCodes)   수업 단계 → 연구 문제(rqCodes)
+ *   선행연구(A) → 원리·단계·연구 문제(TOPIC_LINKS)   설계 원리 → RQ1-1, 원리가 있는 단계 → RQ1-2
+ */
+export function mapEdges({ anchors, topics, links = TOPIC_LINKS }) {
+  const stages = anchors.filter((a) => a.kind === 'stage');
+  const dps = anchors.filter((a) => a.kind === 'dp');
+  const keys = new Set([...anchors.map((a) => `${a.kind}:${a.code}`), ...topics.map((t) => topicKey(t.code)).filter(Boolean)]);
+  const edges = [];
+  const seen = new Set();
+  const add = (from, to) => {
+    const id = `${from}>${to}`;
+    if (!from || !keys.has(from) || !keys.has(to) || seen.has(id)) return;
+    seen.add(id);
+    edges.push([from, to]);
+  };
+  for (const dp of dps) for (const c of dp.topicCodes ?? []) add(`b:${c}`, `dp:${dp.code}`);
+  for (const [code, targets] of Object.entries(links)) for (const to of targets) add(topicKey(code), to);
+  for (const s of stages) {
+    for (const c of s.dpCodes ?? []) add(`dp:${c}`, `stage:${s.code}`);
+    for (const c of s.rqCodes ?? []) add(`stage:${s.code}`, `rq:${c}`);
+  }
+  for (const dp of dps) add(`dp:${dp.code}`, `rq:${DESIGN_RQ.principles}`);
+  for (const s of stages) if ((s.dpCodes ?? []).length) add(`stage:${s.code}`, `rq:${DESIGN_RQ.realization}`);
+  return edges;
+}
+
+/**
+ * 고른 카드를 지나는 사슬. { lit: 켜질 카드, used: 그릴 연결('왼쪽>오른쪽') }.
+ * 왼쪽으로만 거슬러 간 것과 오른쪽으로만 나아간 것의 합이다. 걸어간 연결만 그린다(양 끝이 켜졌다고 그리지 않는다).
+ * 연구 문제는 윗 문제와 하위 문제가 한 식구다.
+ *   - 윗 문제를 고르면 하위 문제 모두에서 거슬러 간다(그 문제에 답하는 것 전부).
+ *   - 하위 문제를 고르면 윗 문제로 바로 들어온 연결(선행연구)도 함께 켠다. 형제 문제는 켜지 않는다.
+ *   - 사슬이 닿은 하위 문제는 윗 문제를, 닿은 윗 문제는 하위 문제들을 켠다.
+ */
+export function chainOf({ edges, anchors }, key) {
+  const forward = new Map();
+  const backward = new Map();
+  for (const [a, b] of edges) {
+    if (!forward.has(a)) forward.set(a, []);
+    if (!backward.has(b)) backward.set(b, []);
+    forward.get(a).push(b);
+    backward.get(b).push(a);
+  }
+  const parentOf = new Map();
+  const childrenOf = new Map();
+  for (const rq of anchors.filter((a) => a.kind === 'rq' && a.parent)) {
+    parentOf.set(`rq:${rq.code}`, `rq:${rq.parent}`);
+    if (!childrenOf.has(`rq:${rq.parent}`)) childrenOf.set(`rq:${rq.parent}`, []);
+    childrenOf.get(`rq:${rq.parent}`).push(`rq:${rq.code}`);
+  }
+
+  const lit = new Set([key]);
+  const used = new Set();
+  const walk = (starts, map, edgeId) => {
+    const seen = new Set(starts);
+    const queue = [...starts];
+    while (queue.length) {
+      const k = queue.pop();
+      for (const next of map.get(k) ?? []) {
+        used.add(edgeId(k, next));
+        lit.add(next);
+        if (!seen.has(next)) { seen.add(next); queue.push(next); }
+      }
+    }
+  };
+  const parent = parentOf.get(key);
+  const starts = [key, ...(childrenOf.get(key) ?? []), ...(parent ? [parent] : [])];
+  for (const s of starts) lit.add(s);
+  walk(starts, backward, (to, from) => `${from}>${to}`);
+  walk([key], forward, (from, to) => `${from}>${to}`);
+  for (const k of [...lit]) {
+    if (parentOf.has(k)) lit.add(parentOf.get(k));
+    if (k !== parent) for (const c of childrenOf.get(k) ?? []) lit.add(c);
+  }
+  return { lit, used };
+}
 
 /** 축 id에 직접 이어진 논문. */
 export function papersOfAnchor(papers, anchorId) {
@@ -46,11 +167,12 @@ export function findGaps({ anchors, topics, papers }) {
 
   for (const dp of dps) {
     const direct = papersOfAnchor(papers, dp.id ?? dp.code).length;
-    const theory = papersOfTopics(papers, dp.topicCodes).length;
+    const theoryCodes = theoryCodesOf(dp);
+    const theory = papersOfTopics(papers, theoryCodes).length;
     if (direct === 0 && theory === 0) {
       gaps.push({
         kind: 'dp-empty', code: dp.code, title: dp.title,
-        text: `설계 원리 ${dp.code} "${dp.title}"에 논문이 하나도 없습니다. 이 원리를 받치는 이론 주제(${(dp.topicCodes ?? []).join(', ') || '없음'})의 논문을 찾거나, 이미 있는 논문의 "이어지는 곳"에 ${dp.code}를 고르세요.`,
+        text: `설계 원리 ${dp.code} "${dp.title}"에 논문이 하나도 없습니다. 이 원리를 받치는 이론 주제(${theoryCodes.join(', ') || '없음'})의 논문을 찾거나, 이미 있는 논문의 "이어지는 곳"에 ${dp.code}를 고르세요.`,
       });
     }
   }
