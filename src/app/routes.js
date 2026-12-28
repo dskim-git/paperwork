@@ -11,6 +11,7 @@ import { exportView } from '../features/export/export.js';
 import { mapView } from '../features/map/map.js';
 import { paperEditorView } from '../features/papers/editor.js';
 import { papersListView } from '../features/papers/list.js';
+import { questionsView } from '../features/questions/questions.js';
 import { readerView } from '../features/reader/reader.js';
 import { searchView } from '../features/search/search.js';
 import { settingsView } from '../features/settings/settings.js';
@@ -18,6 +19,7 @@ import { addRoute } from './router.js';
 
 export const MENU = [
   { path: '/', label: '현황' },
+  { path: '/questions', label: '연구 문제' },
   { path: '/papers', label: '논문' },
   { path: '/candidates', label: '후보' },
   { path: '/claims', label: '주장과 근거' },
@@ -28,6 +30,7 @@ export const MENU = [
 
 export function registerRoutes() {
   addRoute('/', dashboardView);
+  addRoute('/questions', questionsView);
   addRoute('/papers', papersListView);
   addRoute('/papers/new', paperEditorView);
   addRoute('/papers/:id', paperEditorView);

@@ -94,3 +94,29 @@ export function findGaps({ anchors, topics, papers }) {
 
   return gaps;
 }
+
+/**
+ * 연구 문제 화면(3.9절)의 자료. 윗 문제마다 하위 질문, 자료가 나오는 수업 단계, 관련 주제, 직접 이어진 논문을 묶는다.
+ * 관련 주제는 주제의 role·connection 글에 그 번호가 적힌 것이다. 윗 문제에는 하위 번호의 것까지 모은다.
+ */
+export function rqOutline({ anchors, topics, papers }) {
+  const byPosition = (a, b) => (a.position ?? 0) - (b.position ?? 0);
+  const rqs = anchors.filter((a) => a.kind === 'rq').sort(byPosition);
+  const stages = anchors.filter((a) => a.kind === 'stage').sort(byPosition);
+  const topicRqs = topics.map((topic) => ({ topic, codes: rqCodesInText(`${topic.role ?? ''} ${topic.connection ?? ''}`) }));
+  const stagesOf = (codes) => stages.filter((s) => (s.rqCodes ?? []).some((c) => codes.includes(c)));
+
+  return rqs.filter((rq) => !rq.parent).map((rq) => {
+    const children = rqs.filter((c) => c.parent === rq.code);
+    const family = [rq, ...children];
+    const codes = family.map((f) => f.code);
+    const ids = new Set(family.map((f) => f.id ?? f.code));
+    return {
+      rq,
+      subs: children.map((sub) => ({ rq: sub, stages: stagesOf([sub.code]) })),
+      stages: stagesOf(codes),
+      topics: topicRqs.filter((t) => t.codes.some((c) => codes.includes(c))).map((t) => t.topic),
+      papers: papers.filter((p) => (p.anchorIds ?? []).some((id) => ids.has(id))),
+    };
+  });
+}

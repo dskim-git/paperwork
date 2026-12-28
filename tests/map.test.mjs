@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { findGaps, papersOfAnchor, papersOfTopics, rqCodesInText, tally } from '../src/lib/map.js';
+import { findGaps, papersOfAnchor, papersOfTopics, rqCodesInText, rqOutline, tally } from '../src/lib/map.js';
 
 const ANCHORS = [
   { id: 'stage-1', code: 'stage-1', kind: 'stage', title: '1단계 나의 증명', dpCodes: ['DP1'], topicCodes: ['B-1'], rqCodes: ['RQ2-1'] },
@@ -55,4 +55,21 @@ test('끊긴 곳: 빈 설계 원리, 활동이 없는 이론, 이론이 없는 �
   assert.ok(gaps.some((g) => g.kind === 'tool-no-theory' && g.code === 'M-3'));
   gaps = findGaps({ anchors: ANCHORS, topics: TOPICS, papers: [{ id: 'm3', topicCodes: ['M-3'], anchorIds: [] }, { id: 'b1', topicCodes: ['B-1'], anchorIds: ['stage-1'] }] });
   assert.ok(!gaps.some((g) => g.code === 'M-3'));
+});
+
+test('rqOutline: 하위 질문, 단계, 관련 주제, 직접 이어진 논문을 윗 문제로 묶는다', () => {
+  const anchors = [
+    ...ANCHORS,
+    { id: 'RQ2-1', code: 'RQ2-1', kind: 'rq', parent: 'RQ2', position: 2 },
+    { id: 'RQ2', code: 'RQ2', kind: 'rq', position: 1 },
+    { id: 'RQ3', code: 'RQ3', kind: 'rq', position: 3 },
+  ];
+  const topics = [{ code: 'M-3', role: 'RQ2' }, { code: 'A-1', connection: 'RQ2-1을 해석하는 기준' }, { code: 'M-2', role: '전체 설계' }];
+  const out = rqOutline({ anchors, topics, papers: [{ id: 'p1', anchorIds: ['RQ2-1', 'RQ2'] }, { id: 'p2' }] });
+  assert.deepEqual(out.map((q) => q.rq.code), ['RQ2', 'RQ3']);
+  assert.deepEqual(out[0].subs.map((s) => [s.rq.code, s.stages.map((x) => x.code)]), [['RQ2-1', ['stage-1']]]);
+  assert.deepEqual(out[0].stages.map((s) => s.code), ['stage-1']);
+  assert.deepEqual(out[0].topics.map((t) => t.code), ['M-3', 'A-1']);
+  assert.deepEqual(out[0].papers.map((p) => p.id), ['p1']);
+  assert.deepEqual(out[1].papers, []);
 });
