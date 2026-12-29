@@ -19,10 +19,10 @@
 
 import { currentQuery } from '../../app/router.js';
 import {
-  CANDIDATE_KINDS, CANDIDATE_SORTS, CANDIDATE_STATUSES, CONFIDENCE, effectiveStatus, findSame, isMultiTopic, mergeIntoPaper,
+  candidateLinks, CANDIDATE_KINDS, CANDIDATE_SORTS, CANDIDATE_STATUSES, CONFIDENCE, effectiveStatus, findSame, isMultiTopic, mergeIntoPaper,
   paperFromCandidate, readCandidateForm, selectCandidates, tallyCandidates,
 } from '../../data/candidates.js';
-import { lookupDoi } from '../../data/doi-lookup.js';
+import { DoiLookupError, lookupAbstract, lookupDoi, lookupOpenCopies } from '../../data/doi-lookup.js';
 import { TOPIC_GROUPS } from '../../data/seed/topics.js';
 import * as store from '../../data/store.js';
 import { parseAuthorsInput } from '../../lib/authors.js';
@@ -58,6 +58,8 @@ export function candidatesView(_params, outlet) {
   let adding = false;
   // 펼쳐 둔 메모(후보 id). 저장하면 다시 그려지므로 여기에 둬야 펼친 채로 남는다.
   const openNotes = new Set();
+  const openAbstracts = new Set(); // 펼친 초록의 후보 id. 다시 그려도 펼친 채로.
+  const abstractState = new Map(); // 후보 id → { loading } | { error }. "초록 불러오기·공개본 찾기"의 진행과 실패
   // 카드는 한 번에 PAGE편씩만 그린다. 735편을 한꺼번에 그리면 탭을 열 때 한참 멈춘다.
   // 아래 끝(더 보기)이 보이면 다음 묶음을 이어 붙인다. 고르는 조건이 바뀌면 처음 묶음으로 돌아간다.
   const PAGE = 30;
@@ -293,7 +295,7 @@ export function candidatesView(_params, outlet) {
         <div class="guide small">
           <p>후보는 주제의 검색어로 웹과 Crossref를 뒤져 모은 논문입니다. 서지는 확인했지만 <strong>이 연구에 맞는지는 아직 아무도 판단하지 않았습니다.</strong> 그 판단이 이 화면의 일입니다.</p>
           <ol class="guide-steps">
-            <li>카드의 제목, 요약, "왜 이 주제에"를 읽습니다. 모자라면 DOI나 원문 쪽을 열어 초록을 봅니다.</li>
+            <li>카드의 제목, 요약, "왜 이 주제에"를 읽습니다. 모자라면 <strong>초록</strong>을 펼칩니다(없으면 "초록·공개본 찾기"). 더 보려면 DOI나 원문 쪽을 엽니다. 출판사 사이트가 열리지 않는 날(503 같은 오류)에는 "공개본"의 다른 사본, Scholar의 "모든 버전", Semantic Scholar에서 같은 논문을 찾으세요.</li>
             <li>읽어 볼 만하면 <strong>논문에 넣기</strong>. 여러 주제에 걸친 후보는 넣을 주제를 체크박스로 고릅니다. 논문은 "존재 확인" 상태로 들어가고, 읽기 작업대에서 그 주제의 질문이 <em>이 논문에서 볼 것</em>으로 보입니다.</li>
             <li>맞지 않으면 <strong>제외</strong>. 까닭을 메모에 남겨 두면 나중에 같은 논문을 다시 찾았을 때 헤매지 않습니다. 되돌릴 수 있습니다.</li>
           </ol>
@@ -321,8 +323,8 @@ export function candidatesView(_params, outlet) {
     const kind = c.kind && c.kind !== 'journal' ? CANDIDATE_KINDS[c.kind] : '';
     const paper = c.paperId ? papersById.get(c.paperId) : null;
     const otherCodes = (c.topics ?? []).map((t) => t.code).filter((code) => code !== filter.topic);
-    const scholar = `https://scholar.google.com/scholar?q=${encodeURIComponent(c.title)}`;
-    const riss = `https://www.riss.kr/search/Search.do?queryText=${encodeURIComponent(c.title)}&searchGubun=true&colName=re_a_kor`;
+    const fetching = abstractState.get(c.id);
+    const wantAbstract = !c.abstract && !c.abstractMissing; // 색인에 없다고 확인된 초록은 다시 찾지 않는다
     return `
       <li class="cand-card ${multi ? 'multi' : ''} is-${status}" data-id="${esc(c.id)}">
         <div class="cand-head">
@@ -337,7 +339,8 @@ export function candidatesView(_params, outlet) {
         <p class="cand-title">${esc(c.title)}</p>
         ${c.titleAlt ? `<p class="small muted cand-alt">${esc(c.titleAlt)}</p>` : ''}
         <p class="small cand-authors">${esc(authorsText(c.authors, korean))}</p>
-        ${c.summary ? `<p class="small cand-summary">${esc(c.summary)}</p>` : (c.abstract ? `<details class="plain small"><summary class="muted">초록</summary><p class="cand-summary">${esc(c.abstract)}</p></details>` : '')}
+        ${c.summary ? `<p class="small cand-summary">${esc(c.summary)}</p>` : ''}
+        ${c.abstract ? `<details class="plain small cand-abstract" data-abstract-box ${openAbstracts.has(c.id) ? 'open' : ''}><summary class="muted">초록${c.abstractSource ? ` · ${esc(c.abstractSource)}에서 불러옴` : ''}</summary><p class="cand-summary">${esc(c.abstract)}</p></details>` : ''}
         <div class="cand-fits">
           ${(c.topics ?? []).map((t) => {
             const topic = topicsByCode.get(t.code);
@@ -354,10 +357,13 @@ export function candidatesView(_params, outlet) {
             : status === 'accepted'
               ? `<span class="tag ok">넣음${c.decidedAt ? ` · ${new Date(c.decidedAt).toLocaleDateString('ko-KR')}` : ''}</span>${paper ? `<a href="#/papers/${esc(paper.id)}" class="small">논문 열기 →</a>` : ''}`
               : `<span class="tag">제외</span><button type="button" class="link small" data-restore>되돌리기</button>`}
-          ${c.doi ? `<a href="https://doi.org/${esc(c.doi)}" target="_blank" rel="noopener" class="small">DOI</a>` : ''}
-          ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener" class="small">원문 쪽</a>` : ''}
-          <a href="${scholar}" target="_blank" rel="noopener" class="small">Scholar</a>
-          ${korean ? `<a href="${riss}" target="_blank" rel="noopener" class="small">RISS</a>` : ''}
+          ${c.doi && (wantAbstract || !Array.isArray(c.copies)) ? `<button type="button" class="link small" data-abstract ${fetching?.loading ? 'disabled' : ''} title="출판사 사이트를 열지 않고 공개 색인(Crossref, OpenAlex 등)에서 초록과 누구나 열 수 있는 사본을 찾아 이 카드에 둡니다">${fetching?.loading ? '찾는 중…' : wantAbstract ? '초록·공개본 찾기' : '공개본 찾기'}</button>` : ''}
+          ${candidateLinks(c).map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener" class="small" title="${esc(l.title)}">${esc(l.label)}</a>`).join('')}
+          ${Array.isArray(c.copies) ? (c.copies.length
+            ? `<span class="small cand-copies"><span class="muted">공개본</span> ${c.copies.map((k) => `<a href="${esc(k.href)}" target="_blank" rel="noopener" title="누구나 열 수 있는 사본">${esc(k.label)}${k.pdf ? ' PDF' : ''}</a>`).join(' · ')}</span>`
+            : '<span class="small muted" title="OpenAlex에 누구나 열 수 있는 사본이 없습니다. Scholar의 모든 버전도 보세요">공개본 없음</span>') : ''}
+          ${!c.abstract && c.abstractMissing ? '<span class="small muted" title="Crossref, OpenAlex, Semantic Scholar에 초록이 없습니다. Scholar나 원문 쪽에서 보세요">색인에 초록 없음</span>' : ''}
+          ${fetching?.error ? `<span class="small cand-abstract-msg">${esc(fetching.error)}</span>` : ''}
           <span class="small muted">${esc(c.source ?? '')}</span>
         </div>
         ${noteHtml(c)}
@@ -416,6 +422,29 @@ export function candidatesView(_params, outlet) {
       const log = store.byId('searchLogs', c.logId);
       if (log) await store.save('searchLogs', { id: c.logId, picked: (log.picked ?? 0) + 1 });
     }
+  }
+
+  // 초록과 누구나 열 수 있는 사본을 공개 색인에서 찾아 후보에 남긴다. 출판사 사이트가 내려가도 판단할 수 있게.
+  // 한 가지를 못 찾아도 찾은 것은 남긴다. 색인에 닿지 못한 것은 남기지 않아 다시 해 볼 수 있다.
+  async function fetchAbstract(id) {
+    const c = store.byId('candidates', id);
+    if (!c?.doi || abstractState.get(id)?.loading) return;
+    abstractState.set(id, { loading: true });
+    drawResults();
+    const [abstract, copies] = await Promise.allSettled([
+      c.abstract || c.abstractMissing ? Promise.resolve(null) : lookupAbstract(c.doi),
+      Array.isArray(c.copies) ? Promise.resolve(null) : lookupOpenCopies(c.doi),
+    ]);
+    const patch = {};
+    if (abstract.status === 'fulfilled' && abstract.value) Object.assign(patch, { abstract: abstract.value.abstract, abstractSource: abstract.value.source });
+    if (abstract.status === 'rejected' && abstract.reason?.notFound) patch.abstractMissing = true;
+    if (copies.status === 'fulfilled' && copies.value) patch.copies = copies.value;
+    const errors = [abstract, copies].filter((r) => r.status === 'rejected' && !r.reason?.notFound).map((r) => (r.reason instanceof DoiLookupError ? r.reason.message : `찾지 못했습니다: ${r.reason?.message ?? r.reason}`));
+    if (errors.length) abstractState.set(id, { error: errors.join(' ') });
+    else abstractState.delete(id);
+    if (patch.abstract) openAbstracts.add(id);
+    if (Object.keys(patch).length) await store.save('candidates', { id, ...patch }).catch((error) => abstractState.set(id, { error: `저장하지 못했습니다: ${error.message}` }));
+    drawResults();
   }
 
   async function reject(id) {
@@ -492,6 +521,7 @@ export function candidatesView(_params, outlet) {
     accept(card.dataset.id, codes).catch((error) => { b.disabled = false; b.textContent = `넣지 못했습니다: ${error.message}`; });
   }));
   cleanups.push(delegate(outlet, 'click', '[data-reject]', (_e, b) => reject(b.closest('.cand-card').dataset.id)));
+  cleanups.push(delegate(outlet, 'click', '[data-abstract]', (_e, b) => fetchAbstract(b.closest('.cand-card').dataset.id)));
   cleanups.push(delegate(outlet, 'click', '[data-restore]', (_e, b) => restore(b.closest('.cand-card').dataset.id)));
   cleanups.push(delegate(outlet, 'input', '[data-note]', (_e, el) => {
     fitNote(el);
@@ -500,9 +530,11 @@ export function candidatesView(_params, outlet) {
   // toggle은 위로 올라오지 않지만 잡기 단계(capture)에서는 바깥에서 들을 수 있다.
   const onNoteToggle = (e) => {
     const box = e.target;
-    if (!(box instanceof HTMLElement) || !box.matches('[data-note-box]')) return;
+    if (!(box instanceof HTMLElement)) return;
     const id = box.closest('.cand-card')?.dataset.id;
     if (!id) return;
+    if (box.matches('[data-abstract-box]')) { if (box.open) openAbstracts.add(id); else openAbstracts.delete(id); return; }
+    if (!box.matches('[data-note-box]')) return;
     if (box.open) {
       openNotes.add(id);
       const area = box.querySelector('.cand-note');

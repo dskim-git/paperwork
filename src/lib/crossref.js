@@ -41,6 +41,41 @@ function cleanAbstract(xml) {
   return String(xml ?? '').replace(/<jats:title>[^<]*<\/jats:title>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(/^Abstract\s*/i, '').trim();
 }
 
+/**
+ * OpenAlex는 초록을 글이 아니라 "낱말 → 놓인 자리들"(abstract_inverted_index)로 준다. 자리순으로 다시 잇는다.
+ * 출판사 사이트가 열리지 않을 때 후보 화면의 "초록 불러오기"가 쓴다.
+ */
+export function abstractFromInvertedIndex(index) {
+  if (!index || typeof index !== 'object') return '';
+  const words = [];
+  for (const [word, positions] of Object.entries(index)) for (const at of positions ?? []) words[at] = word;
+  return cleanAbstract(words.filter((w) => w != null).join(' '));
+}
+
+/**
+ * OpenAlex 작품의 locations에서 누구나 열 수 있는 사본을 고른다. [{ label, href, pdf }], 많아야 넷.
+ * 저장소(대학, arXiv, figshare 등)의 사본이 있으면 출판사 사이트가 내려가도 본문을 읽을 수 있다.
+ * doi.org 주소는 뺀다(카드에 이미 DOI 링크가 있다). 같은 주소는 한 번만. 저장소 사본을 앞에 둔다.
+ */
+export function openCopies(locations) {
+  const seen = new Set();
+  const copies = [];
+  for (const loc of locations ?? []) {
+    if (!loc?.is_oa) continue;
+    const href = loc.pdf_url || loc.landing_page_url;
+    let host = '';
+    try {
+      const url = new URL(href);
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') continue; // 바깥에서 온 주소를 링크로 쓰므로 웹 주소만
+      host = url.host.replace(/^www\./, '');
+    } catch { continue; }
+    if (/(^|\.)doi\.org$/.test(host) || seen.has(href)) continue;
+    seen.add(href);
+    copies.push({ label: host, href, pdf: Boolean(loc.pdf_url), repository: loc.source?.type === 'repository' });
+  }
+  return copies.sort((a, b) => Number(b.repository) - Number(a.repository)).slice(0, 4).map(({ repository, ...copy }) => copy);
+}
+
 /** Crossref `GET /works/{doi}`의 message. */
 export function paperFromCrossref(message) {
   const m = message ?? {};

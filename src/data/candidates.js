@@ -11,6 +11,7 @@
  * 여기 있는 함수는 브라우저도 Firestore도 모른다. node --test로 검사한다.
  */
 
+import { normalizeDoi } from '../lib/doi.js';
 import { emptyPaper } from './papers.js';
 
 export const CANDIDATE_STATUSES = [
@@ -233,4 +234,23 @@ export function readCandidateForm(form, { parseAuthors }) {
   });
   if (doiRaw && !candidate.doi) errors.push('DOI는 10.으로 시작해야 합니다.');
   return { candidate, errors };
+}
+
+/**
+ * 카드 아래에 놓는 바깥 링크. [{ label, href, title }].
+ *   - "원문 쪽"이 DOI 주소와 같으면 내지 않는다. 같은 곳을 두 번 여는 셈이라, 출판사가 내려가면 둘 다 막힌다.
+ *   - 출판사와 상관없이 찾을 길을 늘 둔다: Google Scholar(제목), 국외는 Semantic Scholar(초록과 공개 PDF), 국내는 RISS.
+ */
+export function candidateLinks(c) {
+  const links = [];
+  const doi = normalizeDoi(c.doi);
+  const title = encodeURIComponent(c.title ?? '');
+  if (doi) links.push({ label: 'DOI', href: `https://doi.org/${doi}`, title: '출판사 쪽으로 갑니다. 열리지 않으면 초록이나 옆의 Scholar를 쓰세요' });
+  if (c.url && !(doi && normalizeDoi(c.url) === doi)) links.push({ label: '원문 쪽', href: c.url, title: '찾은 곳의 주소' });
+  if (c.title) {
+    links.push({ label: 'Scholar', href: `https://scholar.google.com/scholar?q=${title}`, title: 'Google Scholar에서 제목으로 찾기. "모든 버전"에 공개 PDF가 있을 때가 많습니다' });
+    if (c.language === 'ko') links.push({ label: 'RISS', href: `https://www.riss.kr/search/Search.do?queryText=${title}&searchGubun=true&colName=re_a_kor`, title: 'RISS에서 제목으로 찾기' });
+    else links.push({ label: 'Semantic Scholar', href: `https://www.semanticscholar.org/search?q=${title}`, title: 'Semantic Scholar에서 제목으로 찾기. 출판사 사이트 없이 초록을 볼 수 있습니다' });
+  }
+  return links;
 }

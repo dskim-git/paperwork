@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  effectiveStatus, findSame, isMultiTopic, mergeIntoPaper, normTitle, paperFromCandidate, readCandidateForm, sameWork,
+  candidateLinks, effectiveStatus, findSame, isMultiTopic, mergeIntoPaper, normTitle, paperFromCandidate, readCandidateForm, sameWork,
   selectCandidates, tallyCandidates, withTopicCodes,
 } from '../src/data/candidates.js';
 
@@ -97,4 +97,17 @@ test('직접 적은 후보 폼 읽기', () => {
   const bad = new Map([['title', ''], ['doi', 'abc']]);
   bad.getAll = () => [];
   assert.equal(readCandidateForm(bad, { parseAuthors }).errors.length, 3);
+});
+
+test('candidateLinks: 원문 쪽이 DOI 주소와 같으면 한 번만, 출판사와 상관없는 길을 늘 둔다', () => {
+  const labels = (c) => candidateLinks(c).map((l) => l.label);
+  const en = { title: 'Before or after?', doi: '10.1007/s11858-026-01800-9', url: 'https://doi.org/10.1007/S11858-026-01800-9', language: 'en' };
+  assert.deepEqual(labels(en), ['DOI', 'Scholar', 'Semantic Scholar']);
+  assert.equal(candidateLinks(en)[0].href, 'https://doi.org/10.1007/s11858-026-01800-9');
+  assert.match(candidateLinks(en)[2].href, /semanticscholar\.org\/search\?q=Before%20or%20after%3F$/);
+  // 다른 곳을 가리키는 주소는 남긴다.
+  assert.deepEqual(labels({ ...en, url: 'https://arxiv.org/abs/2401.00001' }), ['DOI', '원문 쪽', 'Scholar', 'Semantic Scholar']);
+  // 국내 논문은 RISS. DOI가 없으면 원문 쪽부터.
+  assert.deepEqual(labels({ title: '증명 교육', url: 'https://koreascience.kr/article/1', language: 'ko' }), ['원문 쪽', 'Scholar', 'RISS']);
+  assert.deepEqual(labels({}), []);
 });

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { labelKeys, mergeFetched, paperFromCrossref, paperFromDatacite } from '../src/lib/crossref.js';
+import { abstractFromInvertedIndex, labelKeys, mergeFetched, openCopies, paperFromCrossref, paperFromDatacite } from '../src/lib/crossref.js';
 
 test('Crossref 학술지 논문: 제목·저자·연도·학술지·권호쪽·DOI, 영문', () => {
   const p = paperFromCrossref({
@@ -73,4 +73,27 @@ test('포개기: 빈 칸만 채우고, 다른 값은 두며 이름을 알려 준
   // 제목이 비어 있는 새 논문이면 언어·국내외 기본값도 채운다.
   const fresh = mergeFetched({ ...current, title: '' }, fetched);
   assert.ok(fresh.filled.includes('language') && fresh.filled.includes('origin') && fresh.filled.includes('title'));
+});
+
+test('OpenAlex 초록: 낱말의 자리로 글을 다시 잇는다', () => {
+  assert.equal(abstractFromInvertedIndex({ In: [0], this: [1], 'study,': [2], we: [3, 6], look: [4], and: [5], 'see.': [7] }), 'In this study, we look and we see.');
+  assert.equal(abstractFromInvertedIndex({ Abstract: [0], Proof: [1], 'matters.': [2] }), 'Proof matters.');
+  assert.equal(abstractFromInvertedIndex(null), '');
+  assert.equal(abstractFromInvertedIndex({}), '');
+});
+
+test('OpenAlex 공개본: 열 수 있는 사본만, doi.org는 빼고, 저장소를 앞에', () => {
+  const copies = openCopies([
+    { is_oa: true, landing_page_url: 'https://doi.org/10.3389/x', pdf_url: null, source: { type: 'journal' } },
+    { is_oa: true, landing_page_url: 'https://www.frontiersin.org/a', pdf_url: 'https://www.frontiersin.org/a.pdf', source: { type: 'journal' } },
+    { is_oa: false, landing_page_url: 'https://closed.example/a' },
+    { is_oa: true, landing_page_url: 'https://figshare.com/articles/1', source: { type: 'repository' } },
+    { is_oa: true, landing_page_url: 'https://figshare.com/articles/1', source: { type: 'repository' } },
+    { is_oa: true, landing_page_url: 'not a url' },
+  ]);
+  assert.deepEqual(copies, [
+    { label: 'figshare.com', href: 'https://figshare.com/articles/1', pdf: false },
+    { label: 'frontiersin.org', href: 'https://www.frontiersin.org/a.pdf', pdf: true },
+  ]);
+  assert.deepEqual(openCopies(undefined), []);
 });
